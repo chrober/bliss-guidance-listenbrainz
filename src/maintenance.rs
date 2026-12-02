@@ -120,6 +120,11 @@ fn status(request: &GraphRequest, output: &mut impl Write) -> Result<(), String>
 }
 
 fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
+    let service = if request.acquisition_mode.as_deref() == Some("listenbrainz") {
+        "ListenBrainz"
+    } else {
+        "Last.fm"
+    };
     if request.artist_refresh_days == Some(0) || request.empty_artist_refresh_days == Some(0) {
         return Err("Last.fm artist refresh intervals must be positive".to_owned());
     }
@@ -142,8 +147,8 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
     let mut store = GraphStore::open_at(&request.store_path, now)?;
     let mut cache_usage =
         crate::legacy_cache::CacheUsage::new(request.legacy_cache_path.as_deref());
-    let mut progress = GraphProgress::new("sync", "Preparing offline Last.fm update");
-    progress.message = "Preparing library artists for offline Last.fm update".to_owned();
+    let mut progress = GraphProgress::new("sync", &format!("Preparing offline {service} update"));
+    progress.message = format!("Preparing library artists for offline {service} update");
     progress.database_bytes = database_bytes(&request.store_path);
     progress.retained_lastfm_bytes = retained_storage_bytes(&store, &mut cache_usage)?;
     emit_json(output, &progress)?;
@@ -172,7 +177,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
         &artist_ids,
     )?;
 
-    progress.message = format!("Prepared {total} library artists; starting Last.fm update");
+    progress.message = format!("Prepared {total} library artists; starting {service} update");
     progress.database_bytes = database_bytes(&request.store_path);
     progress.retained_lastfm_bytes = retained_storage_bytes(&store, &mut cache_usage)?;
     emit_json(output, &progress)?;
@@ -185,7 +190,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
         {
             progress.cancelled = true;
             progress.finished = true;
-            progress.message = "Last.fm graph update cancelled".to_owned();
+            progress.message = format!("{service} graph update cancelled");
             return emit_json(output, &progress);
         }
         if request.acquisition_mode.as_deref() == Some("listenbrainz")
@@ -226,7 +231,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
             {
                 progress.budget_exhausted = true;
                 progress.finished = true;
-                progress.message = "Last.fm graph storage budget is exhausted".to_owned();
+                progress.message = format!("{service} graph storage budget is exhausted");
                 emit_json(output, &progress)?;
                 return Ok(());
             }
@@ -267,7 +272,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                                 unix_seconds() + error.retry_after_seconds().unwrap_or(60) as i64,
                             );
                             progress.message = format!(
-                                "Last.fm graph update paused for {} ({}/{}): {}",
+                                "{service} graph update paused for {} ({}/{}): {}",
                                 root.name,
                                 index + 1,
                                 total,
@@ -286,7 +291,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                         progress.retry_at =
                             Some(unix_seconds() + error.retry_after_seconds().unwrap_or(60) as i64);
                         progress.message = format!(
-                            "Last.fm graph update paused for {} ({}/{}): {}",
+                            "{service} graph update paused for {} ({}/{}): {}",
                             root.name,
                             index + 1,
                             total,
@@ -298,7 +303,12 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                     Err(error) => {
                         progress.failures += 1;
                         return Err(format!(
-                            "artist.getSimilar for {} ({}/{}): {}",
+                            "{} for {} ({}/{}): {}",
+                            if service == "ListenBrainz" {
+                                "ListenBrainz similar artists"
+                            } else {
+                                "artist.getSimilar"
+                            },
                             root.name,
                             index + 1,
                             total,
@@ -334,7 +344,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                     progress.database_bytes = database_bytes(&request.store_path);
                     progress.retained_lastfm_bytes =
                         retained_storage_bytes(&store, &mut cache_usage)?;
-                    progress.message = "Last.fm graph storage budget is exhausted".to_owned();
+                    progress.message = format!("{service} graph storage budget is exhausted");
                     emit_json(output, &progress)?;
                     return Ok(());
                 }
@@ -349,7 +359,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                 progress.database_bytes = database_bytes(&request.store_path);
                 progress.retained_lastfm_bytes = retained_storage_bytes(&store, &mut cache_usage)?;
                 progress.message =
-                    "Last.fm graph storage budget was reached after the current artist".to_owned();
+                    format!("{service} graph storage budget was reached after the current artist");
                 emit_json(output, &progress)?;
                 return Ok(());
             }
@@ -365,7 +375,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
     }
     progress.finished = true;
     progress.current_artist = None;
-    progress.message = "Last.fm graph update completed".to_owned();
+    progress.message = format!("{service} graph update completed");
     emit_json(output, &progress)
 }
 

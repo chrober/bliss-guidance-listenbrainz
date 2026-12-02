@@ -85,6 +85,16 @@ fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );
+    let progress = String::from_utf8_lossy(&output.stdout);
+    for line in progress.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap();
+        if let Some(message) = event["message"].as_str() {
+            assert!(
+                !message.contains("Last.fm"),
+                "wrong provider in progress: {message}"
+            );
+        }
+    }
     assert!(
         captured.starts_with("GET /similar-artists/json?"),
         "{captured}"
