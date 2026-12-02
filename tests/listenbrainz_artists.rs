@@ -4,6 +4,65 @@ use bliss_guidance_listenbrainz::lastfm_api::{
 use serde_json::json;
 
 #[test]
+fn prepared_recording_evidence_scores_only_matching_recordings() {
+    use bliss_guidance_listenbrainz::direct::{DirectOptions, DirectPrepared};
+    use bliss_playlist_guidance_spi::{Anchor, Candidate, GuidanceScope, ScoreContext};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", server.local_addr().unwrap());
+    let worker = std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let mut bytes = [0; 4096];
+        let _ = stream.read(&mut bytes).unwrap();
+        let body = r#"[{"recording_mbid":"related-recording","recording_name":"Related Song","artist_credit_name":"Related Artist","score":100}]"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+    });
+    let store = std::env::temp_dir().join(format!(
+        "listenbrainz-track-test-{}-{}.sqlite",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let options = DirectOptions::from_prepare_options(&json!({"acquisition_mode":"listenbrainz", "api_endpoint":endpoint, "store_path":store, "request_deadline_ms":3000, "max_concurrent_requests":1})).unwrap();
+    let make_candidate = |id: &str, recording_id: &str| Candidate {
+        candidate_id: id.into(),
+        lms_urlmd5: None,
+        database_file: None,
+        title: Some(id.into()),
+        artist: Some("Artist".into()),
+        album: None,
+        recording_mbid: Some(recording_id.into()),
+        artist_mbids: vec![],
+    };
+    let anchor = Anchor {
+        anchor_id: "seed".into(),
+        track: make_candidate("seed", "seed-recording"),
+    };
+    let (prepared, _) = DirectPrepared::prepare(&options, &[anchor]).unwrap();
+    worker.join().unwrap();
+    let context = ScoreContext {
+        scope: GuidanceScope::Edge,
+        left_anchor_id: Some("seed".into()),
+        right_anchor_id: None,
+        context_track_ids: vec![],
+    };
+    let signals = prepared.signals(
+        &context,
+        &[
+            make_candidate("match", "related-recording"),
+            make_candidate("other", "other-recording"),
+        ],
+    );
+    assert_eq!(signals.len(), 1);
+    assert_eq!(signals[0].0, "match");
+    assert_eq!(signals[0].1, "listenbrainz_track");
+}
+
+#[test]
 fn protocol_prepares_listenbrainz_without_artifacts_or_api_key() {
     use bliss_playlist_guidance_spi::{
         Anchor, Candidate, GuidanceRequest, GuidanceResponse, GuidanceScope, ScoreContext,
@@ -177,11 +236,13 @@ fn prepared_artist_evidence_scores_only_matching_candidates() {
         right_anchor_id: None,
         context_track_ids: vec![],
     };
+    let mut same_name_different_mbid = make_candidate("other", "other-artist");
+    same_name_different_mbid.artist = Some("Related Artist".into());
     let signals = prepared.signals(
         &context,
         &[
             make_candidate("match", "related-artist"),
-            make_candidate("other", "other-artist"),
+            same_name_different_mbid,
         ],
     );
     assert_eq!(signals.len(), 1);

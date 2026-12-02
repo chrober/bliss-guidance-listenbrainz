@@ -1463,6 +1463,30 @@ fn observation_write<T>(
 
 impl DirectRelation {
     fn matches(&self, candidate: &Candidate) -> bool {
+        if self.channel == "listenbrainz_artist" {
+            return self
+                .artist
+                .as_ref()
+                .and_then(|artist| artist.mbid.as_deref())
+                .is_some_and(|mbid| {
+                    candidate
+                        .artist_mbids
+                        .iter()
+                        .any(|id| id.eq_ignore_ascii_case(mbid))
+                });
+        }
+        if self.channel == "listenbrainz_track" {
+            return self
+                .track
+                .as_ref()
+                .and_then(|track| track.recording_mbid.as_deref())
+                .is_some_and(|mbid| {
+                    candidate
+                        .recording_mbid
+                        .as_deref()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(mbid))
+                });
+        }
         match (&self.track, &self.artist) {
             (Some(track), None) => {
                 track.recording_mbid.as_deref().is_some_and(|mbid| {

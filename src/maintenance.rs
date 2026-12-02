@@ -39,6 +39,9 @@ impl GraphRequest {
     }
 
     fn require_api_key(&self) -> Result<String, String> {
+        if self.acquisition_mode.as_deref() == Some("listenbrainz") {
+            return Ok(String::new());
+        }
         if self.acquisition_mode.as_deref() != Some("direct") {
             return Err("Last.fm graph synchronization requires API Key source".to_owned());
         }
@@ -126,10 +129,13 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
         .as_deref()
         .ok_or_else(|| "Last.fm artist-root snapshot path is missing".to_owned())?;
     let snapshot = LibraryArtistSnapshot::load(roots_path)?;
-    let endpoint = request
-        .api_endpoint
-        .as_deref()
-        .unwrap_or("https://ws.audioscrobbler.com/2.0/");
+    let endpoint = request.api_endpoint.as_deref().unwrap_or(
+        if request.acquisition_mode.as_deref() == Some("listenbrainz") {
+            "https://labs.api.listenbrainz.org"
+        } else {
+            "https://ws.audioscrobbler.com/2.0/"
+        },
+    );
     let limit = request.artist_limit()?;
     let storage_scope = request.storage_scope()?;
     let now = unix_seconds();
@@ -181,6 +187,18 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
             progress.finished = true;
             progress.message = "Last.fm graph update cancelled".to_owned();
             return emit_json(output, &progress);
+        }
+        if request.acquisition_mode.as_deref() == Some("listenbrainz")
+            && !root.artist_mbids.iter().any(|id| !id.trim().is_empty())
+        {
+            progress.current = index as u64 + 1;
+            progress.current_artist = Some(root.name.clone());
+            progress.message = format!(
+                "Skipped {}: no artist MBID ({}/{})",
+                root.name, progress.current, total
+            );
+            emit_json(output, &progress)?;
+            continue;
         }
         let identity = ArtistIdentity {
             mbid: root.artist_mbids.first().cloned(),

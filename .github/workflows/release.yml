@@ -1,4 +1,4 @@
-name: Publish Last.fm guidance provider
+name: Build ListenBrainz guidance provider (work in progress)
 
 on:
   workflow_dispatch:

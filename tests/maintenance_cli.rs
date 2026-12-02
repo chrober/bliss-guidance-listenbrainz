@@ -37,6 +37,71 @@ fn run(command: &str, request: &std::path::Path) -> std::process::Output {
 }
 
 #[test]
+fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", server.local_addr().unwrap());
+    server.set_nonblocking(true).unwrap();
+    let worker = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match server.accept() {
+                Ok((mut stream, _)) => {
+                    let mut request = [0; 4096];
+                    let n = stream.read(&mut request).unwrap();
+                    let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                    let body =
+                        r#"[{"artist_mbid":"related-artist","name":"Related Artist","score":100}]"#;
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+                    return request;
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10))
+                }
+                Err(_) => return String::new(),
+            }
+        }
+    });
+    let store = temp_path("listenbrainz-sync", "sqlite");
+    let roots = temp_path("listenbrainz-roots", "json");
+    fs::write(&roots, serde_json::to_vec(&serde_json::json!({
+        "kind":"lastfm-library-artist-roots-v1", "snapshot_id":"fixture", "library_identity":"fixture", "generated_at":1700000000,
+        "artists":[
+            {"lms_contributor_id":1,"name":"No MBID","artist_mbids":[]},
+            {"lms_contributor_id":2,"name":"Seed Artist","artist_mbids":["seed-artist-mbid"]}
+        ]
+    })).unwrap()).unwrap();
+    let request_path = request(
+        &store,
+        serde_json::json!({"acquisition_mode":"listenbrainz", "roots_path":roots, "api_endpoint":endpoint}),
+    );
+    let output = run("sync", &request_path);
+    let captured = worker.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        captured.starts_with("GET /similar-artists/json?"),
+        "{captured}"
+    );
+    let graph = bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
+    let id = graph
+        .find_artist(&bliss_guidance_listenbrainz::store::ArtistIdentity {
+            name: "Seed Artist".into(),
+            mbid: Some("seed-artist-mbid".into()),
+        })
+        .unwrap()
+        .unwrap();
+    assert!(graph.artist_observation(id).unwrap().is_some());
+}
+
+#[test]
 fn sync_counts_unique_resolved_library_artists_without_merging_distinct_mbids() {
     use bliss_guidance_listenbrainz::store::{
         ArtistObservationWrite, GraphStore, ObservationStatus,
