@@ -87,6 +87,19 @@ jobs:
           echo "642375d1bcf3bd88272c32ba90e999f3d983050adf45e66bd2d3887e8e838bad  $archive" | sha256sum --check
           tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Pull cross compilation image
+        if: ${{ matrix.cross }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if docker pull "ghcr.io/cross-rs/$TARGET:0.2.5"; then exit 0; fi
+            if [ "$attempt" -eq 5 ]; then exit 1; fi
+            echo "Cross image download failed; retrying (attempt $attempt/5)" >&2
+            sleep "$((attempt * 5))"
+          done
       - name: Build release binary
         shell: bash
         env:
