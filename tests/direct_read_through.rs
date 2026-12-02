@@ -1,4 +1,4 @@
-use bliss_guidance_lastfm::direct::{DirectOptions, DirectPrepared, API_KEY_ENVIRONMENT};
+use bliss_guidance_listenbrainz::direct::{DirectOptions, DirectPrepared, API_KEY_ENVIRONMENT};
 use bliss_playlist_guidance_spi::{Anchor, Candidate, GuidanceScope, ScoreContext};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -98,7 +98,7 @@ fn offline_preferred_fetches_missing_artist_for_current_job_and_persists_it() {
     let store = store_path();
     let mut seed = anchor();
     seed.track.title = None;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .env(API_KEY_ENVIRONMENT, "test-key")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -170,9 +170,9 @@ fn offline_preferred_fetches_missing_artist_for_current_job_and_persists_it() {
     );
     let until = Instant::now() + Duration::from_secs(4);
     loop {
-        let graph = bliss_guidance_lastfm::store::GraphStore::open(&store).unwrap();
+        let graph = bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
         let id = graph
-            .find_artist(&bliss_guidance_lastfm::store::ArtistIdentity {
+            .find_artist(&bliss_guidance_listenbrainz::store::ArtistIdentity {
                 name: "Seed Artist".into(),
                 mbid: Some("seed-artist".into()),
             })
@@ -211,7 +211,7 @@ fn locked_database_does_not_delay_online_guidance_response() {
     });
     let mut seed = anchor();
     seed.track.title = None;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .env(API_KEY_ENVIRONMENT, "test-key")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -255,12 +255,12 @@ fn locked_database_does_not_delay_online_guidance_response() {
 fn mixed_pending_writes_cache_tracks_even_when_artist_membership_is_unavailable() {
     let graph = store_path();
     let mut opts = options("http://127.0.0.1:9", &graph, "online_with_cache");
-    opts.storage_scope = bliss_guidance_lastfm::direct::StorageScope::LocalArtistsOnly;
+    opts.storage_scope = bliss_guidance_listenbrainz::direct::StorageScope::LocalArtistsOnly;
     let writes = serde_json::json!([
         [{"Artist":{"key":"artist:fixture","source_id":0,"artist":"Seed","artist_mbid":null,"existing":null}}, {"Artist":{"status":"Modified","results":[],"requested_limit":25,"actual_result_count":0,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}],
         [{"Track":{"key":"track:fixture","artist":"Seed","title":"Song","recording_mbid":null}}, {"Track":{"status":"Modified","results":[{"artist":"Related","title":"Track","artist_mbid":null,"recording_mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]
     ]);
-    let _ = bliss_guidance_lastfm::direct::persist_pending_writes(&opts, writes);
+    let _ = bliss_guidance_listenbrainz::direct::persist_pending_writes(&opts, writes);
     let cache = std::fs::read_to_string(opts.legacy_cache_path.unwrap()).unwrap();
     assert!(cache.contains("Related"));
 }
@@ -269,9 +269,9 @@ fn mixed_pending_writes_cache_tracks_even_when_artist_membership_is_unavailable(
 fn track_cache_does_not_require_library_membership_during_scan() {
     let graph = store_path();
     let mut opts = options("http://127.0.0.1:9", &graph, "online_with_cache");
-    opts.storage_scope = bliss_guidance_lastfm::direct::StorageScope::LocalArtistsOnly;
+    opts.storage_scope = bliss_guidance_listenbrainz::direct::StorageScope::LocalArtistsOnly;
     let writes = serde_json::json!([[{"Track":{"key":"track:fixture","artist":"Seed","title":"Song","recording_mbid":null}}, {"Track":{"status":"Modified","results":[{"artist":"Related","title":"Track","artist_mbid":null,"recording_mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]]);
-    bliss_guidance_lastfm::direct::persist_pending_writes(&opts, writes).unwrap();
+    bliss_guidance_listenbrainz::direct::persist_pending_writes(&opts, writes).unwrap();
     let cache = std::fs::read_to_string(opts.legacy_cache_path.unwrap()).unwrap();
     assert!(cache.contains("Related"));
 }
@@ -284,7 +284,7 @@ fn scan_time_artist_results_are_queued_when_library_membership_is_unavailable() 
     let graph = dir.join("graph.sqlite");
     let pending = serde_json::json!([[{"Artist":{"key":"seed", "source_id":0, "artist":"Seed", "artist_mbid":null, "existing":null}}, {"Artist":{"status":"Modified", "results":[{"name":"Local","mbid":"local-id","score":0.9}], "requested_limit":25, "actual_result_count":1, "headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]]);
     let payload = serde_json::json!({"options":{"acquisition_mode":"direct","store_path":graph,"storage_scope":"local_artists_only","request_deadline_ms":1000,"max_concurrent_requests":1},"writes":pending});
-    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("persist-guidance-background")
         .stdin(Stdio::piped())
         .spawn()
@@ -300,7 +300,7 @@ fn scan_time_artist_results_are_queued_when_library_membership_is_unavailable() 
         "unavailable membership should defer rather than lose fetched results"
     );
     assert!(std::fs::read_dir(
-        bliss_guidance_lastfm::deferred_queue::queue_directory(&graph).unwrap()
+        bliss_guidance_listenbrainz::deferred_queue::queue_directory(&graph).unwrap()
     )
     .unwrap()
     .next()
@@ -323,7 +323,7 @@ fn failed_background_persistence_leaves_a_report_for_lyrion() {
     .unwrap();
     let graph = directory.join("graph.sqlite");
     std::fs::create_dir(&graph).unwrap();
-    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("persist-guidance-background")
         .stdin(Stdio::piped())
         .spawn()
@@ -380,14 +380,14 @@ fn local_only_refreshes_library_before_persisting_artist_results() {
         }
     });
     let mut opts = options(&endpoint, &graph, "online_with_cache");
-    opts.storage_scope = bliss_guidance_lastfm::direct::StorageScope::LocalArtistsOnly;
+    opts.storage_scope = bliss_guidance_listenbrainz::direct::StorageScope::LocalArtistsOnly;
     opts.library_db_path = Some(library.to_string_lossy().into_owned());
     let (_, diagnostics) = DirectPrepared::prepare(&opts, &[anchor()]).unwrap();
     server.join().unwrap();
     assert_eq!(diagnostics.request_count, 2);
-    let store = bliss_guidance_lastfm::store::GraphStore::open(&graph).unwrap();
+    let store = bliss_guidance_listenbrainz::store::GraphStore::open(&graph).unwrap();
     let id = store
-        .find_artist(&bliss_guidance_lastfm::store::ArtistIdentity {
+        .find_artist(&bliss_guidance_listenbrainz::store::ArtistIdentity {
             name: "Seed Artist".into(),
             mbid: Some("seed-artist".into()),
         })
@@ -406,11 +406,12 @@ fn deferred_persistence_reports_library_filter_counts() {
     let db = rusqlite::Connection::open(&library).unwrap();
     db.execute_batch("CREATE TABLE contributors(id INTEGER PRIMARY KEY,name TEXT,musicbrainz_id TEXT); CREATE TABLE tracks(id INTEGER PRIMARY KEY,remote INTEGER); CREATE TABLE contributor_track(contributor INTEGER,track INTEGER); INSERT INTO tracks VALUES(1,0); INSERT INTO contributors VALUES(1,'Local','local-id'); INSERT INTO contributor_track VALUES(1,1);").unwrap();
     let mut opts = options("http://127.0.0.1:9", &graph, "online_with_cache");
-    opts.storage_scope = bliss_guidance_lastfm::direct::StorageScope::LocalArtistsOnly;
+    opts.storage_scope = bliss_guidance_listenbrainz::direct::StorageScope::LocalArtistsOnly;
     opts.library_db_path = Some(library.to_string_lossy().into_owned());
     let pending = serde_json::json!([[{"Artist":{"key":"seed", "source_id":0, "artist":"Seed", "artist_mbid":null, "existing":null}}, {"Artist":{"status":"Modified", "results":[{"name":"Local","mbid":"local-id","score":0.9},{"name":"External","mbid":"external-id","score":0.8}], "requested_limit":25, "actual_result_count":2, "headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]]);
     let reports =
-        bliss_guidance_lastfm::direct::persist_pending_writes(&opts, pending.clone()).unwrap();
+        bliss_guidance_listenbrainz::direct::persist_pending_writes(&opts, pending.clone())
+            .unwrap();
     assert_eq!(
         reports,
         vec![serde_json::json!({"artist":"Seed","returned":2,"stored":1,"excluded_non_library":1})]
@@ -419,7 +420,7 @@ fn deferred_persistence_reports_library_filter_counts() {
     let dir = store_path().with_extension("report-dir");
     std::fs::create_dir(&dir).unwrap();
     let worker_graph = dir.join("graph.sqlite");
-    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("persist-guidance-background")
         .stdin(Stdio::piped())
         .spawn()
@@ -497,7 +498,7 @@ fn online_fill_is_reused_by_a_new_offline_only_session() {
         offline.signals(&context, &[candidate()])
     );
     assert_eq!(offline.signals(&context, &[candidate()]).len(), 2);
-    let graph = bliss_guidance_lastfm::store::GraphStore::open(&store).unwrap();
+    let graph = bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
     assert!(!graph.has_table("tracks").unwrap());
 
     std::env::remove_var(API_KEY_ENVIRONMENT);
@@ -551,7 +552,7 @@ fn offline_only_missing_data_is_neutral_and_makes_no_request() {
 
 #[test]
 fn stale_artist_data_remains_usable_when_online_refresh_fails() {
-    use bliss_guidance_lastfm::store::{
+    use bliss_guidance_listenbrainz::store::{
         ArtistEdgeWrite, ArtistObservationWrite, GraphStore, ObservationStatus,
     };
     let _guard = API_KEY_LOCK.lock().unwrap();
@@ -612,7 +613,9 @@ fn stale_artist_data_remains_usable_when_online_refresh_fails() {
 
 #[test]
 fn custom_positive_target_revalidates_during_guidance_preparation() {
-    use bliss_guidance_lastfm::store::{ArtistObservationWrite, GraphStore, ObservationStatus};
+    use bliss_guidance_listenbrainz::store::{
+        ArtistObservationWrite, GraphStore, ObservationStatus,
+    };
     let _guard = API_KEY_LOCK.lock().unwrap();
     std::env::set_var(API_KEY_ENVIRONMENT, "test-key");
     let store = store_path();

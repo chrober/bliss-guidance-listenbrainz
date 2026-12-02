@@ -1,10 +1,10 @@
 [package]
-name = "bliss-guidance-lastfm"
+name = "bliss-guidance-listenbrainz"
 version = "0.2.7"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Last.fm guidance addon for Bliss playlist optimization"
-repository = "https://github.com/chrober/bliss-guidance-lastfm"
+repository = "https://github.com/chrober/bliss-guidance-listenbrainz"
 publish = false
 
 [dependencies]

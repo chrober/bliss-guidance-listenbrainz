@@ -1,6 +1,10 @@
-use bliss_guidance_lastfm::freshness::{canonical_artist_payload_hash, expires_at, FreshnessClass};
-use bliss_guidance_lastfm::lastfm_api::{ArtistLimit, LastFmClient, ResponseStatus, Validators};
-use bliss_guidance_lastfm::store::{
+use bliss_guidance_listenbrainz::freshness::{
+    canonical_artist_payload_hash, expires_at, FreshnessClass,
+};
+use bliss_guidance_listenbrainz::lastfm_api::{
+    ArtistLimit, LastFmClient, ResponseStatus, Validators,
+};
+use bliss_guidance_listenbrainz::store::{
     ArtistEdgeWrite, ArtistObservationWrite, GraphStore, ObservationStatus, ObservationValidation,
 };
 use std::io::{Read, Write};
@@ -10,7 +14,7 @@ use std::time::Duration;
 
 fn database_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
-        "bliss-guidance-lastfm-http-{label}-{}-{}.sqlite",
+        "bliss-guidance-listenbrainz-http-{label}-{}-{}.sqlite",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -53,8 +57,8 @@ fn failures_expose_safe_http_and_parse_context_without_credentials() {
 
 #[test]
 fn track_cache_does_not_grow_past_its_remaining_budget() {
-    use bliss_guidance_lastfm::lastfm_api::SimilarTrack;
-    use bliss_guidance_lastfm::legacy_cache::{cache_tracks_with_budget, cached_tracks};
+    use bliss_guidance_listenbrainz::lastfm_api::SimilarTrack;
+    use bliss_guidance_listenbrainz::legacy_cache::{cache_tracks_with_budget, cached_tracks};
     let path = database_path("track-budget").with_extension("json");
     let track = SimilarTrack {
         artist: "Artist".into(),
@@ -86,8 +90,10 @@ fn track_cache_does_not_grow_past_its_remaining_budget() {
 
 #[test]
 fn track_cache_accounting_excludes_metadata_and_prunes_expired_entries() {
-    use bliss_guidance_lastfm::lastfm_api::SimilarTrack;
-    use bliss_guidance_lastfm::legacy_cache::{cache_tracks_with_budget, retained_cache_bytes};
+    use bliss_guidance_listenbrainz::lastfm_api::SimilarTrack;
+    use bliss_guidance_listenbrainz::legacy_cache::{
+        cache_tracks_with_budget, retained_cache_bytes,
+    };
     let path = database_path("track-accounting").with_extension("json");
     let track = SimilarTrack {
         artist: "Björk".into(),
@@ -114,8 +120,8 @@ fn track_cache_accounting_excludes_metadata_and_prunes_expired_entries() {
 
 #[test]
 fn cached_usage_rechecks_when_an_entry_expires_without_a_file_change() {
-    use bliss_guidance_lastfm::lastfm_api::SimilarTrack;
-    use bliss_guidance_lastfm::legacy_cache::{cache_tracks_with_budget, CacheUsage};
+    use bliss_guidance_listenbrainz::lastfm_api::SimilarTrack;
+    use bliss_guidance_listenbrainz::legacy_cache::{cache_tracks_with_budget, CacheUsage};
     let path = database_path("expiry-accounting").with_extension("json");
     let track = SimilarTrack {
         artist: "Artist".into(),
@@ -250,7 +256,7 @@ fn freshness_prefers_http_metadata_and_has_bounded_fallbacks() {
 
 #[test]
 fn configured_refresh_targets_use_last_validation_and_override_automatic_expiry() {
-    use bliss_guidance_lastfm::freshness::artist_observation_is_fresh;
+    use bliss_guidance_listenbrainz::freshness::artist_observation_is_fresh;
     let now = 1_700_000_000;
     let validated = now - 10 * 86_400;
     assert!(artist_observation_is_fresh(

@@ -73,6 +73,7 @@ fn push_log_event(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirectOptions {
+    pub listenbrainz: bool,
     pub api_endpoint: String,
     pub store_path: String,
     pub library_db_path: Option<String>,
@@ -106,7 +107,9 @@ impl DirectOptions {
         let object = options
             .as_object()
             .ok_or_else(|| "direct Last.fm options must be an object".to_owned())?;
-        if object.get("acquisition_mode").and_then(Value::as_str) != Some("direct") {
+        let mode = object.get("acquisition_mode").and_then(Value::as_str);
+        let listenbrainz = mode == Some("listenbrainz");
+        if !listenbrainz && mode != Some("direct") {
             return Err("direct Last.fm acquisition mode is required".to_owned());
         }
         let store_path = object
@@ -117,7 +120,11 @@ impl DirectOptions {
         let api_endpoint = object
             .get("api_endpoint")
             .and_then(Value::as_str)
-            .unwrap_or("https://ws.audioscrobbler.com/2.0/")
+            .unwrap_or(if listenbrainz {
+                "https://labs.api.listenbrainz.org"
+            } else {
+                "https://ws.audioscrobbler.com/2.0/"
+            })
             .trim_end_matches('/')
             .to_owned();
         if !(api_endpoint.starts_with("https://") || api_endpoint.starts_with("http://")) {
@@ -162,6 +169,7 @@ impl DirectOptions {
             .unwrap_or("warning")
             .to_owned();
         Ok(Self {
+            listenbrainz,
             api_endpoint,
             store_path: store_path.to_owned(),
             library_db_path: object
@@ -187,6 +195,9 @@ impl DirectOptions {
     }
 
     pub fn api_key_from_environment(&self) -> Result<String, String> {
+        if self.listenbrainz {
+            return Ok(String::new());
+        }
         std::env::var(API_KEY_ENVIRONMENT)
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -805,11 +816,21 @@ impl DirectPrepared {
                 if let Some(related) =
                     tracks.get(&track_key(artist, title, track.recording_mbid.as_deref()))
                 {
-                    relations.extend(related.iter().cloned().map(|track| DirectRelation {
-                        channel: "lastfm_track",
-                        score: track.score.unwrap_or(0.0),
-                        track: Some(track),
-                        artist: None,
+                    relations.extend(related.iter().cloned().enumerate().map(|(index, track)| {
+                        DirectRelation {
+                            channel: if options.listenbrainz {
+                                "listenbrainz_track"
+                            } else {
+                                "lastfm_track"
+                            },
+                            score: if options.listenbrainz {
+                                1.0 / (index + 1) as f64
+                            } else {
+                                track.score.unwrap_or(0.0)
+                            },
+                            track: Some(track),
+                            artist: None,
+                        }
                     }));
                 }
             }
@@ -818,11 +839,21 @@ impl DirectPrepared {
                     artist,
                     track.artist_mbids.first().map(String::as_str),
                 )) {
-                    relations.extend(related.iter().cloned().map(|artist| DirectRelation {
-                        channel: "lastfm_artist",
-                        score: artist.score.unwrap_or(0.0),
-                        track: None,
-                        artist: Some(artist),
+                    relations.extend(related.iter().cloned().enumerate().map(|(index, artist)| {
+                        DirectRelation {
+                            channel: if options.listenbrainz {
+                                "listenbrainz_artist"
+                            } else {
+                                "lastfm_artist"
+                            },
+                            score: if options.listenbrainz {
+                                1.0 / (index + 1) as f64
+                            } else {
+                                artist.score.unwrap_or(0.0)
+                            },
+                            track: None,
+                            artist: Some(artist),
+                        }
                     }));
                 }
             }

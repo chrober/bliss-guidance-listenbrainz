@@ -1,10 +1,10 @@
-use bliss_guidance_lastfm::storage_budget::BudgetLock;
+use bliss_guidance_listenbrainz::storage_budget::BudgetLock;
 use fs2::FileExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn background_scan_write_survives_process_restart_and_drains_afterward() {
-    use bliss_guidance_lastfm::deferred_queue::queued_bytes;
+    use bliss_guidance_listenbrainz::deferred_queue::queued_bytes;
     use std::io::Write;
     use std::process::{Command, Stdio};
     let dir = std::env::temp_dir().join(format!(
@@ -22,7 +22,7 @@ fn background_scan_write_survives_process_restart_and_drains_afterward() {
     db.execute_batch("CREATE TABLE contributors(id INTEGER PRIMARY KEY,name TEXT,musicbrainz_id TEXT); CREATE TABLE tracks(id INTEGER PRIMARY KEY,remote INTEGER); CREATE TABLE contributor_track(contributor INTEGER,track INTEGER); INSERT INTO tracks VALUES(1,0); INSERT INTO contributors VALUES(1,'Local','local-id'); INSERT INTO contributor_track VALUES(1,1);").unwrap();
     let artist = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[{"name":"Local","mbid":"local-id","score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
     let options = serde_json::json!({"acquisition_mode":"direct", "store_path":graph, "storage_scope":"local_artists_only", "budget_bytes":10000, "request_deadline_ms":1000, "max_concurrent_requests":1});
-    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("persist-guidance-background")
         .stdin(Stdio::piped())
         .spawn()
@@ -41,15 +41,17 @@ fn background_scan_write_survives_process_restart_and_drains_afterward() {
     let mut drain_options = options.clone();
     drain_options["library_db_path"] = serde_json::json!(library);
     std::fs::write(&request, serde_json::to_vec(&drain_options).unwrap()).unwrap();
-    assert!(Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
-        .arg("drain-guidance-background")
-        .arg(request)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
+            .arg("drain-guidance-background")
+            .arg(request)
+            .status()
+            .unwrap()
+            .success()
+    );
     assert_eq!(queued_bytes(&graph).unwrap(), 0);
     assert_eq!(
-        bliss_guidance_lastfm::store::GraphStore::open(&graph)
+        bliss_guidance_listenbrainz::store::GraphStore::open(&graph)
             .unwrap()
             .statistics()
             .unwrap()
@@ -60,7 +62,7 @@ fn background_scan_write_survives_process_restart_and_drains_afterward() {
 
 #[test]
 fn native_drain_command_consumes_a_trusted_request_without_credentials() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-drain-cli-{}-{}",
         std::process::id(),
@@ -75,7 +77,7 @@ fn native_drain_command_consumes_a_trusted_request_without_credentials() {
     assert!(enqueue_artist(&graph, None, &artist, 10000, 100).unwrap());
     let request = dir.join("drain-request.json");
     std::fs::write(&request, serde_json::to_vec(&serde_json::json!({"acquisition_mode":"direct", "store_path":graph, "storage_scope":"all_returned_artists", "budget_bytes":10000, "request_deadline_ms":1000, "max_concurrent_requests":1})).unwrap()).unwrap();
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("drain-guidance-background")
         .arg(&request)
         .env_remove("BLISS_GUIDANCE_LASTFM_API_KEY")
@@ -87,8 +89,8 @@ fn native_drain_command_consumes_a_trusted_request_without_credentials() {
 
 #[test]
 fn deferred_artist_is_drained_with_current_library_membership() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
-    use bliss_guidance_lastfm::direct::{drain_queued_artists, DirectOptions};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::direct::{drain_queued_artists, DirectOptions};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-drain-{}-{}",
         std::process::id(),
@@ -114,8 +116,8 @@ fn deferred_artist_is_drained_with_current_library_membership() {
 
 #[test]
 fn drain_keeps_pending_data_when_current_budget_is_too_small() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
-    use bliss_guidance_lastfm::direct::{drain_queued_artists, DirectOptions};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::direct::{drain_queued_artists, DirectOptions};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-drain-budget-{}-{}",
         std::process::id(),
@@ -140,8 +142,8 @@ fn drain_keeps_pending_data_when_current_budget_is_too_small() {
 
 #[test]
 fn drain_respects_the_current_artist_result_limit() {
-    use bliss_guidance_lastfm::deferred_queue::enqueue_artist;
-    use bliss_guidance_lastfm::direct::{drain_queued_artists, DirectOptions};
+    use bliss_guidance_listenbrainz::deferred_queue::enqueue_artist;
+    use bliss_guidance_listenbrainz::direct::{drain_queued_artists, DirectOptions};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-limit-{}-{}",
         std::process::id(),
@@ -156,14 +158,14 @@ fn drain_respects_the_current_artist_result_limit() {
     assert!(enqueue_artist(&graph, None, &artist, 10000, 100).unwrap());
     let opts = DirectOptions::from_prepare_options(&serde_json::json!({"acquisition_mode":"direct", "store_path":graph, "artist_result_limit":1, "budget_bytes":10000, "request_deadline_ms":1000, "max_concurrent_requests":1})).unwrap();
     drain_queued_artists(&opts).unwrap();
-    let store = bliss_guidance_lastfm::store::GraphStore::open(&graph).unwrap();
+    let store = bliss_guidance_listenbrainz::store::GraphStore::open(&graph).unwrap();
     assert_eq!(store.statistics().unwrap().artist_edges, 1);
 }
 
 #[test]
 fn queued_artist_data_reduces_the_budget_available_to_track_cache() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
-    use bliss_guidance_lastfm::direct::{persist_pending_writes, DirectOptions};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::direct::{persist_pending_writes, DirectOptions};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-accounting-{}-{}",
         std::process::id(),
@@ -189,8 +191,8 @@ fn queued_artist_data_reduces_the_budget_available_to_track_cache() {
 
 #[test]
 fn queued_artist_data_reduces_the_budget_available_to_graph_writes() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
-    use bliss_guidance_lastfm::direct::{persist_pending_writes, DirectOptions};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::direct::{persist_pending_writes, DirectOptions};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-graph-accounting-{}-{}",
         std::process::id(),
@@ -210,7 +212,7 @@ fn queued_artist_data_reduces_the_budget_available_to_graph_writes() {
 
 #[test]
 fn pending_artist_queue_deduplicates_and_respects_budget() {
-    use bliss_guidance_lastfm::deferred_queue::enqueue_artist;
+    use bliss_guidance_listenbrainz::deferred_queue::enqueue_artist;
     let dir = std::env::temp_dir().join(format!(
         "lastfm-pending-{}-{}",
         std::process::id(),
@@ -226,16 +228,18 @@ fn pending_artist_queue_deduplicates_and_respects_budget() {
     assert!(enqueue_artist(&graph, None, &item, 10000, 100).unwrap());
     assert!(enqueue_artist(&graph, None, &item, 10000, 100).unwrap());
     assert_eq!(
-        std::fs::read_dir(bliss_guidance_lastfm::deferred_queue::queue_directory(&graph).unwrap())
-            .unwrap()
-            .count(),
+        std::fs::read_dir(
+            bliss_guidance_listenbrainz::deferred_queue::queue_directory(&graph).unwrap()
+        )
+        .unwrap()
+        .count(),
         1
     );
 }
 
 #[test]
 fn queues_are_isolated_between_graphs_in_the_same_directory() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-isolated-{}-{}",
         std::process::id(),
@@ -255,7 +259,7 @@ fn queues_are_isolated_between_graphs_in_the_same_directory() {
 
 #[test]
 fn queues_are_isolated_for_different_extensions_of_the_same_stem() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-stem-{}-{}",
         std::process::id(),
@@ -274,7 +278,7 @@ fn queues_are_isolated_for_different_extensions_of_the_same_stem() {
 
 #[test]
 fn duplicate_queue_entry_must_match_original_content() {
-    use bliss_guidance_lastfm::deferred_queue::enqueue_artist;
+    use bliss_guidance_listenbrainz::deferred_queue::enqueue_artist;
     let dir = std::env::temp_dir().join(format!(
         "lastfm-corrupt-{}-{}",
         std::process::id(),
@@ -287,13 +291,14 @@ fn duplicate_queue_entry_must_match_original_content() {
     let graph = dir.join("graph.sqlite");
     let item = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[],"requested_limit":25,"actual_result_count":0,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
     assert!(enqueue_artist(&graph, None, &item, 10000, 100).unwrap());
-    let path =
-        std::fs::read_dir(bliss_guidance_lastfm::deferred_queue::queue_directory(&graph).unwrap())
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+    let path = std::fs::read_dir(
+        bliss_guidance_listenbrainz::deferred_queue::queue_directory(&graph).unwrap(),
+    )
+    .unwrap()
+    .next()
+    .unwrap()
+    .unwrap()
+    .path();
     std::fs::write(path, b"corrupt").unwrap();
     assert!(
         enqueue_artist(&graph, None, &item, 10000, 100).is_err(),
@@ -303,7 +308,9 @@ fn duplicate_queue_entry_must_match_original_content() {
 
 #[test]
 fn complete_interrupted_queue_file_is_counted_and_recovered() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, entries_locked, queued_bytes};
+    use bliss_guidance_listenbrainz::deferred_queue::{
+        enqueue_artist, entries_locked, queued_bytes,
+    };
     let dir = std::env::temp_dir().join(format!(
         "lastfm-recover-{}-{}",
         std::process::id(),
@@ -317,13 +324,14 @@ fn complete_interrupted_queue_file_is_counted_and_recovered() {
     let item = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[{"name":"Other","mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
     assert!(enqueue_artist(&graph, None, &item, 10000, 100).unwrap());
     let before = queued_bytes(&graph).unwrap();
-    let entry =
-        std::fs::read_dir(bliss_guidance_lastfm::deferred_queue::queue_directory(&graph).unwrap())
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+    let entry = std::fs::read_dir(
+        bliss_guidance_listenbrainz::deferred_queue::queue_directory(&graph).unwrap(),
+    )
+    .unwrap()
+    .next()
+    .unwrap()
+    .unwrap()
+    .path();
     let tmp = entry.with_extension("tmp-123");
     std::fs::rename(&entry, &tmp).unwrap();
     assert_eq!(
@@ -338,7 +346,7 @@ fn complete_interrupted_queue_file_is_counted_and_recovered() {
 
 #[test]
 fn pending_queue_persists_only_allowlisted_artist_data() {
-    use bliss_guidance_lastfm::deferred_queue::enqueue_artist;
+    use bliss_guidance_listenbrainz::deferred_queue::enqueue_artist;
     let dir = std::env::temp_dir().join(format!(
         "lastfm-safe-{}-{}",
         std::process::id(),
@@ -351,13 +359,14 @@ fn pending_queue_persists_only_allowlisted_artist_data() {
     let graph = dir.join("graph.sqlite");
     let item = serde_json::json!([{"Artist":{"key":"artist:seed","artist":"Seed","artist_mbid":null,"source_id":123,"existing":{"private":"old-observation"},"api_key":"secret-key"}}, {"Artist":{"status":"Modified","results":[],"requested_limit":25,"actual_result_count":0,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null},"api_key":"secret-key"}}]);
     assert!(enqueue_artist(&graph, None, &item, 10000, 100).unwrap());
-    let path =
-        std::fs::read_dir(bliss_guidance_lastfm::deferred_queue::queue_directory(&graph).unwrap())
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+    let path = std::fs::read_dir(
+        bliss_guidance_listenbrainz::deferred_queue::queue_directory(&graph).unwrap(),
+    )
+    .unwrap()
+    .next()
+    .unwrap()
+    .unwrap()
+    .path();
     let contents = std::fs::read_to_string(path).unwrap();
     assert!(!contents.contains("secret-key"));
     assert!(!contents.contains("old-observation"));
@@ -393,7 +402,7 @@ fn budget_lock_serializes_writers_for_the_same_graph() {
 
 #[test]
 fn concurrent_queue_writers_cannot_exceed_the_retained_data_limit() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
     let dir = std::env::temp_dir().join(format!(
         "lastfm-concurrent-{}-{}",
         std::process::id(),
@@ -423,9 +432,9 @@ fn concurrent_queue_writers_cannot_exceed_the_retained_data_limit() {
 
 #[test]
 fn concurrent_queue_and_track_writers_share_one_budget() {
-    use bliss_guidance_lastfm::deferred_queue::{enqueue_artist, queued_bytes};
-    use bliss_guidance_lastfm::direct::{persist_pending_writes, DirectOptions};
-    use bliss_guidance_lastfm::legacy_cache::retained_cache_bytes;
+    use bliss_guidance_listenbrainz::deferred_queue::{enqueue_artist, queued_bytes};
+    use bliss_guidance_listenbrainz::direct::{persist_pending_writes, DirectOptions};
+    use bliss_guidance_listenbrainz::legacy_cache::retained_cache_bytes;
     let dir = std::env::temp_dir().join(format!(
         "lastfm-mixed-{}-{}",
         std::process::id(),
@@ -437,7 +446,7 @@ fn concurrent_queue_and_track_writers_share_one_budget() {
     std::fs::create_dir(&dir).unwrap();
     let graph = dir.join("graph.sqlite");
     let cache = dir.join("cache.json");
-    bliss_guidance_lastfm::store::GraphStore::open(&graph).unwrap();
+    bliss_guidance_listenbrainz::store::GraphStore::open(&graph).unwrap();
     let artist = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[{"name":"Other","mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
     let track = serde_json::json!([[{"Track":{"key":"track:fixture","artist":"Seed","title":"Song","recording_mbid":null}}, {"Track":{"status":"Modified","results":[{"artist":"Related","title":"Track","artist_mbid":null,"recording_mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]]);
     let opts = DirectOptions::from_prepare_options(&serde_json::json!({"acquisition_mode":"direct", "store_path":graph, "legacy_cache_path":cache, "budget_bytes":110, "request_deadline_ms":1000, "max_concurrent_requests":1})).unwrap();

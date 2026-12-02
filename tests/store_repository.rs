@@ -1,4 +1,4 @@
-use bliss_guidance_lastfm::store::{
+use bliss_guidance_listenbrainz::store::{
     ArtistEdgeWrite, ArtistObservationWrite, GraphStore, ObservationStatus,
 };
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ fn database_path(label: &str) -> PathBuf {
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "bliss-guidance-lastfm-{label}-{}-{nonce}.sqlite",
+        "bliss-guidance-listenbrainz-{label}-{}-{nonce}.sqlite",
         std::process::id()
     ))
 }
@@ -523,7 +523,7 @@ fn compaction_applies_the_current_result_limit_and_local_artist_scope() {
 
 #[test]
 fn cleanup_repairs_unambiguous_library_mojibake_and_preserves_referenced_external_artists() {
-    use bliss_guidance_lastfm::root_snapshot::{LibraryArtistRoot, LibraryArtistSnapshot};
+    use bliss_guidance_listenbrainz::root_snapshot::{LibraryArtistRoot, LibraryArtistSnapshot};
     let path = database_path("targeted-cleanup");
     let mut store = GraphStore::open(&path).unwrap();
     let broken = store
@@ -585,7 +585,7 @@ fn cleanup_repairs_unambiguous_library_mojibake_and_preserves_referenced_externa
 
 #[test]
 fn cleanup_leaves_ambiguous_mojibake_untouched() {
-    use bliss_guidance_lastfm::root_snapshot::{LibraryArtistRoot, LibraryArtistSnapshot};
+    use bliss_guidance_listenbrainz::root_snapshot::{LibraryArtistRoot, LibraryArtistSnapshot};
     let path = database_path("cleanup-ambiguous");
     let mut store = GraphStore::open(&path).unwrap();
     let broken = store.upsert_artist(None, "Björk Ã©", 10).unwrap();

@@ -28,7 +28,7 @@ fn request(store: &std::path::Path, extra: Value) -> PathBuf {
 }
 
 fn run(command: &str, request: &std::path::Path) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", command, "--request"])
         .arg(request)
         .env_remove("BLISS_GUIDANCE_LASTFM_API_KEY")
@@ -38,7 +38,9 @@ fn run(command: &str, request: &std::path::Path) -> std::process::Output {
 
 #[test]
 fn sync_counts_unique_resolved_library_artists_without_merging_distinct_mbids() {
-    use bliss_guidance_lastfm::store::{ArtistObservationWrite, GraphStore, ObservationStatus};
+    use bliss_guidance_listenbrainz::store::{
+        ArtistObservationWrite, GraphStore, ObservationStatus,
+    };
     let store_path = temp_path("unique-roots", "sqlite");
     let roots_path = temp_path("unique-roots", "json");
     let now = SystemTime::now()
@@ -86,7 +88,7 @@ fn sync_counts_unique_resolved_library_artists_without_merging_distinct_mbids() 
         &store_path,
         serde_json::json!({"acquisition_mode":"direct", "roots_path":roots_path}),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "sync", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "fixture")
@@ -140,7 +142,7 @@ fn sync_failure_identifies_artist_and_safe_parse_context() {
             "acquisition_mode":"direct", "roots_path":roots, "api_endpoint":endpoint
         }),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "sync", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "secret-test-key")
@@ -161,7 +163,9 @@ fn sync_failure_identifies_artist_and_safe_parse_context() {
 
 #[test]
 fn custom_empty_target_revalidates_a_fresh_cached_observation_conditionally() {
-    use bliss_guidance_lastfm::store::{ArtistObservationWrite, GraphStore, ObservationStatus};
+    use bliss_guidance_listenbrainz::store::{
+        ArtistObservationWrite, GraphStore, ObservationStatus,
+    };
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
@@ -213,7 +217,7 @@ fn custom_empty_target_revalidates_a_fresh_cached_observation_conditionally() {
         &store_path,
         serde_json::json!({"acquisition_mode":"direct", "roots_path":roots, "api_endpoint":endpoint, "empty_artist_refresh_days":7}),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "sync", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "fixture-key")
@@ -236,7 +240,7 @@ fn custom_empty_target_revalidates_a_fresh_cached_observation_conditionally() {
 
 #[test]
 fn compact_uses_current_library_snapshot_and_reports_targeted_cleanup() {
-    use bliss_guidance_lastfm::store::GraphStore;
+    use bliss_guidance_listenbrainz::store::GraphStore;
     let store_path = temp_path("cleanup", "sqlite");
     let mut store = GraphStore::open(&store_path).unwrap();
     let source = store
@@ -256,7 +260,7 @@ fn compact_uses_current_library_snapshot_and_reports_targeted_cleanup() {
         &store_path,
         serde_json::json!({"acquisition_mode":"direct", "roots_path":roots_path}),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "compact", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "test-key")
@@ -295,7 +299,7 @@ fn compact_uses_current_library_snapshot_and_reports_targeted_cleanup() {
 
 #[test]
 fn local_only_cleanup_removes_unreferenced_same_name_and_trimmed_artists() {
-    use bliss_guidance_lastfm::store::{
+    use bliss_guidance_listenbrainz::store::{
         ArtistEdgeWrite, ArtistObservationWrite, GraphStore, ObservationStatus,
     };
     let store_path = temp_path("cleanup-local", "sqlite");
@@ -362,7 +366,7 @@ fn local_only_cleanup_removes_unreferenced_same_name_and_trimmed_artists() {
         &store_path,
         serde_json::json!({"acquisition_mode":"direct", "roots_path":roots_path, "storage_scope":"local_artists_only"}),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "compact", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "fixture")
@@ -385,14 +389,14 @@ fn cleanup_reports_progress_while_waiting_for_another_database_writer() {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
     let store_path = temp_path("locked-cleanup", "sqlite");
-    drop(bliss_guidance_lastfm::store::GraphStore::open(&store_path).unwrap());
+    drop(bliss_guidance_listenbrainz::store::GraphStore::open(&store_path).unwrap());
     let connection = rusqlite::Connection::open(&store_path).unwrap();
     connection.execute_batch("BEGIN IMMEDIATE").unwrap();
     let request_path = request(
         &store_path,
         serde_json::json!({"acquisition_mode":"direct"}),
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "compact", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "fixture")
@@ -431,7 +435,7 @@ fn status_is_read_only_and_reports_a_missing_or_available_graph() {
     assert_eq!(value["database_bytes"], 0);
     assert_eq!(value["retained_lastfm_bytes"], 2);
 
-    bliss_guidance_lastfm::store::GraphStore::open(&store).unwrap();
+    bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
     let output = run("status", &request_path);
     assert!(output.status.success());
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -461,7 +465,7 @@ fn unreadable_cache_is_preserved_and_accounting_reports_an_error() {
 
 #[test]
 fn graph_status_prunes_expired_track_cache_before_reporting_retained_payload() {
-    use bliss_guidance_lastfm::lastfm_api::SimilarTrack;
+    use bliss_guidance_listenbrainz::lastfm_api::SimilarTrack;
     let store = temp_path("status-track-data", "sqlite");
     let cache = temp_path("status-track-cache", "json");
     let now = SystemTime::now()
@@ -505,7 +509,7 @@ fn graph_status_prunes_expired_track_cache_before_reporting_retained_payload() {
 #[test]
 fn mutating_commands_require_api_key_mode_and_environment_except_confirmed_delete() {
     let store = temp_path("guard", "sqlite");
-    bliss_guidance_lastfm::store::GraphStore::open(&store).unwrap();
+    bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
     let roots = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/library-artist-roots-v1.json");
     let request_path = request(
@@ -530,14 +534,14 @@ fn mutating_commands_require_api_key_mode_and_environment_except_confirmed_delet
 fn confirmed_delete_also_removes_deferred_artist_data() {
     let store = temp_path("delete-pending", "sqlite");
     let artist = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[{"name":"Other","mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
-    assert!(bliss_guidance_lastfm::deferred_queue::enqueue_artist(
+    assert!(bliss_guidance_listenbrainz::deferred_queue::enqueue_artist(
         &store, None, &artist, 10000, 100
     )
     .unwrap());
     let request_path = request(&store, serde_json::json!({"confirmed":true}));
     assert!(run("delete", &request_path).status.success());
     assert_eq!(
-        bliss_guidance_lastfm::deferred_queue::queued_bytes(&store).unwrap(),
+        bliss_guidance_listenbrainz::deferred_queue::queued_bytes(&store).unwrap(),
         0
     );
 }
@@ -546,11 +550,11 @@ fn confirmed_delete_also_removes_deferred_artist_data() {
 fn graph_status_includes_pending_artist_data_in_retained_usage() {
     let store = temp_path("pending-status", "sqlite");
     let artist = serde_json::json!([{"Artist":{"key":"a","artist":"Seed","artist_mbid":null,"source_id":0,"existing":null}}, {"Artist":{"status":"Modified","results":[{"name":"Other","mbid":null,"score":0.8}],"requested_limit":25,"actual_result_count":1,"headers":{"cache_control":null,"expires":null,"etag":null,"last_modified":null}}}]);
-    assert!(bliss_guidance_lastfm::deferred_queue::enqueue_artist(
+    assert!(bliss_guidance_listenbrainz::deferred_queue::enqueue_artist(
         &store, None, &artist, 10000, 100
     )
     .unwrap());
-    let expected = bliss_guidance_lastfm::deferred_queue::queued_bytes(&store).unwrap();
+    let expected = bliss_guidance_listenbrainz::deferred_queue::queued_bytes(&store).unwrap();
     let request_path = request(&store, serde_json::json!({}));
     let output = run("status", &request_path);
     assert!(output.status.success());
@@ -593,7 +597,7 @@ fn sync_emits_versioned_progress_and_strictly_respects_the_budget() {
             "budget_bytes":1
         }),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .args(["graph", "sync", "--request"])
         .arg(&request_path)
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "test-key")
@@ -634,7 +638,7 @@ fn sync_emits_versioned_progress_and_strictly_respects_the_budget() {
     let last_event: Value = serde_json::from_str(events.lines().last().unwrap()).unwrap();
     assert_eq!(last_event["current"], 0);
     assert_eq!(last_event["retained_lastfm_bytes"], 0);
-    let graph = bliss_guidance_lastfm::store::GraphStore::open(&store).unwrap();
+    let graph = bliss_guidance_listenbrainz::store::GraphStore::open(&store).unwrap();
     assert_eq!(graph.statistics().unwrap().artist_observations, 0);
     assert_eq!(graph.statistics().unwrap().artist_edges, 0);
     assert_eq!(graph.retained_lastfm_bytes().unwrap(), 0);

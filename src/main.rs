@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use bliss_guidance_lastfm::direct;
+use bliss_guidance_listenbrainz::direct;
 use bliss_playlist_guidance_spi::policy::HostPolicyKind;
 use bliss_playlist_guidance_spi::{
     encode, ArtifactDescriptor, Candidate, Capability, ChannelDescriptor, Diagnostics,
@@ -18,14 +18,14 @@ const PROVIDER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROGRAM: &str = env!("CARGO_PKG_NAME");
 
 fn version_metadata_json() -> String {
-    let graph_schema = bliss_guidance_lastfm::store::SCHEMA_VERSION;
+    let graph_schema = bliss_guidance_listenbrainz::store::SCHEMA_VERSION;
     format!(
-        "{{\"schema_version\":1,\"program\":\"{PROGRAM}\",\"version\":\"{PROVIDER_VERSION}\",\"provider_id\":\"{PROVIDER_ID}\",\"spi_version\":{SPI_VERSION},\"acquisition_modes\":[\"artifact\",\"direct\"],\"offline_graph_schema_version\":{graph_schema},\"artist_refresh_targets\":true,\"artist_graph_cleanup\":true,\"graph_commands\":[\"status\",\"sync\",\"compact\",\"delete\"],\"channel_policies\":{{\"lastfm_track\":[\"bounded_influence\"],\"lastfm_artist\":[\"bounded_influence\",\"target_share\"]}}}}"
+        "{{\"schema_version\":1,\"program\":\"{PROGRAM}\",\"version\":\"{PROVIDER_VERSION}\",\"provider_id\":\"{PROVIDER_ID}\",\"spi_version\":{SPI_VERSION},\"acquisition_modes\":[\"artifact\",\"direct\",\"listenbrainz\"],\"offline_graph_schema_version\":{graph_schema},\"artist_refresh_targets\":true,\"artist_graph_cleanup\":true,\"graph_commands\":[\"status\",\"sync\",\"compact\",\"delete\"],\"channel_policies\":{{\"listenbrainz_track\":[\"bounded_influence\"],\"listenbrainz_artist\":[\"bounded_influence\",\"target_share\"]}}}}"
     )
 }
 
 fn usage() -> &'static str {
-    "Usage:\n  bliss-guidance-lastfm version [--json]\n  bliss-guidance-lastfm graph <status|sync|compact|delete> --request <path>\n  bliss-guidance-lastfm"
+    "Usage:\n  bliss-guidance-listenbrainz version [--json]\n  bliss-guidance-listenbrainz graph <status|sync|compact|delete> --request <path>\n  bliss-guidance-listenbrainz"
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,12 +99,12 @@ impl Provider {
             ],
             channels: vec![
                 ChannelDescriptor {
-                    channel: "lastfm_track".to_owned(),
+                    channel: "listenbrainz_track".to_owned(),
                     scopes: vec![GuidanceScope::Edge, GuidanceScope::Global],
                     supported_host_policies: vec![HostPolicyKind::BoundedInfluence],
                 },
                 ChannelDescriptor {
-                    channel: "lastfm_artist".to_owned(),
+                    channel: "listenbrainz_artist".to_owned(),
                     scopes: vec![GuidanceScope::Edge, GuidanceScope::Global],
                     supported_host_policies: vec![
                         HostPolicyKind::BoundedInfluence,
@@ -116,7 +116,7 @@ impl Provider {
             configuration_schema: Some(serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "acquisition_mode": {"enum": ["artifact", "direct"]},
+                    "acquisition_mode": {"enum": ["artifact", "direct", "listenbrainz"]},
                     "store_path": {"type": "string"},
                     "legacy_cache_path": {"type": "string"},
                     "retrieval_policy": {"enum": ["online_with_cache", "offline_preferred", "offline_only"]},
@@ -346,6 +346,11 @@ impl Provider {
         let mut signals = Vec::new();
         if let Some(direct) = &self.direct {
             for (candidate_id, channel, score) in direct.signals(context, candidates) {
+                let rationale = if channel.starts_with("listenbrainz_") {
+                    "ListenBrainz similarity"
+                } else {
+                    "Last.fm direct similarity"
+                };
                 signals.push(
                     GuidanceSignal {
                         candidate_id,
@@ -353,7 +358,7 @@ impl Provider {
                         scope: context.scope.clone(),
                         score,
                         confidence: 1.0,
-                        rationale: Some("Last.fm direct similarity".to_owned()),
+                        rationale: Some(rationale.to_owned()),
                         observed_at: None,
                         observation: None,
                     }
@@ -643,11 +648,12 @@ fn handle(provider: &mut Provider, request: GuidanceRequest) -> GuidanceResponse
                 };
             }
             provider.diagnostic_level = diagnostic_level(&options).to_owned();
-            let result = if options
-                .get("acquisition_mode")
-                .and_then(serde_json::Value::as_str)
-                == Some("direct")
-            {
+            let result = if matches!(
+                options
+                    .get("acquisition_mode")
+                    .and_then(serde_json::Value::as_str),
+                Some("direct" | "listenbrainz")
+            ) {
                 provider.prepare_direct(&options, &anchors)
             } else {
                 provider.prepare_with_anchors(&artifacts, &resources, &anchors)
@@ -726,7 +732,7 @@ fn main() {
             unsafe {
                 libc::setpriority(libc::PRIO_PROCESS, 0, 10);
             }
-            if let Err(error) = bliss_guidance_lastfm::library_membership::refresh_coalesced(
+            if let Err(error) = bliss_guidance_listenbrainz::library_membership::refresh_coalesced(
                 std::path::Path::new(library),
                 std::path::Path::new(graph),
             ) {
@@ -739,7 +745,7 @@ fn main() {
             if graph == "graph" && request_flag == "--request" =>
         {
             let mut stdout = io::BufWriter::new(io::stdout().lock());
-            if let Err(error) = bliss_guidance_lastfm::maintenance::run_graph_command(
+            if let Err(error) = bliss_guidance_listenbrainz::maintenance::run_graph_command(
                 command,
                 std::path::Path::new(request_path),
                 &mut stdout,
@@ -890,21 +896,25 @@ mod tests {
     #[test]
     fn version_metadata_identifies_lastfm_provider_and_spi() {
         let metadata = version_metadata_json();
-        assert!(metadata.contains("\"program\":\"bliss-guidance-lastfm\""));
+        assert!(metadata.contains("\"program\":\"bliss-guidance-listenbrainz\""));
         assert!(metadata.contains("\"provider_id\":\"listenbrainz-guidance\""));
         assert!(metadata.contains("\"spi_version\":"));
-        assert!(metadata.contains("\"acquisition_modes\":[\"artifact\",\"direct\"]"));
+        assert!(
+            metadata.contains("\"acquisition_modes\":[\"artifact\",\"direct\",\"listenbrainz\"]")
+        );
         assert!(metadata.contains("\"offline_graph_schema_version\":2"));
         assert!(
             metadata.contains("\"graph_commands\":[\"status\",\"sync\",\"compact\",\"delete\"]")
         );
-        assert!(metadata.contains("\"lastfm_track\":[\"bounded_influence\"]"));
-        assert!(metadata.contains("\"lastfm_artist\":[\"bounded_influence\",\"target_share\"]"));
+        assert!(metadata.contains("\"listenbrainz_track\":[\"bounded_influence\"]"));
+        assert!(
+            metadata.contains("\"listenbrainz_artist\":[\"bounded_influence\",\"target_share\"]")
+        );
     }
 
     fn fixture_path() -> PathBuf {
         std::env::temp_dir().join(format!(
-            "bliss-guidance-lastfm-{}-{}-{}.json",
+            "bliss-guidance-listenbrainz-{}-{}-{}.json",
             std::process::id(),
             PROVIDER_VERSION.replace('.', "-"),
             FIXTURE_SERIAL.fetch_add(1, Ordering::Relaxed),
@@ -943,7 +953,7 @@ mod tests {
                 .iter()
                 .map(|channel| channel.channel.as_str())
                 .collect::<Vec<_>>(),
-            vec!["lastfm_track", "lastfm_artist"]
+            vec!["listenbrainz_track", "listenbrainz_artist"]
         );
     }
 
@@ -953,12 +963,12 @@ mod tests {
         let track = manifest
             .channels
             .iter()
-            .find(|channel| channel.channel == "lastfm_track")
+            .find(|channel| channel.channel == "listenbrainz_track")
             .unwrap();
         let artist = manifest
             .channels
             .iter()
-            .find(|channel| channel.channel == "lastfm_artist")
+            .find(|channel| channel.channel == "listenbrainz_artist")
             .unwrap();
 
         assert_eq!(
@@ -1400,7 +1410,8 @@ mod tests {
                 "artist": {"name": "Related Artist", "mbid": "artist-mbid-2"}
             }]}
         });
-        let tracks = bliss_guidance_lastfm::lastfm_api::parse_similar_tracks(&payload).unwrap();
+        let tracks =
+            bliss_guidance_listenbrainz::lastfm_api::parse_similar_tracks(&payload).unwrap();
         assert_eq!(tracks.len(), 1);
         assert_eq!(
             tracks[0].recording_mbid.as_deref(),
@@ -1414,12 +1425,12 @@ mod tests {
     fn direct_lastfm_parser_negative_caches_unknown_tracks_and_artists() {
         let not_found = serde_json::json!({"error": 6, "message": "not found"});
         assert!(
-            bliss_guidance_lastfm::lastfm_api::parse_similar_tracks(&not_found)
+            bliss_guidance_listenbrainz::lastfm_api::parse_similar_tracks(&not_found)
                 .unwrap()
                 .is_empty()
         );
         assert!(
-            bliss_guidance_lastfm::lastfm_api::parse_similar_artists(&not_found)
+            bliss_guidance_listenbrainz::lastfm_api::parse_similar_artists(&not_found)
                 .unwrap()
                 .is_empty()
         );
@@ -1445,7 +1456,7 @@ mod tests {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
         });
 
-        let client = bliss_guidance_lastfm::lastfm_api::LastFmClient::new(
+        let client = bliss_guidance_listenbrainz::lastfm_api::LastFmClient::new(
             &endpoint,
             "test-api-key",
             Duration::from_secs(2),

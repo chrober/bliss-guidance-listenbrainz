@@ -190,9 +190,6 @@ impl LastFmClient {
         if !(endpoint.starts_with("https://") || endpoint.starts_with("http://")) {
             return Err("trusted Last.fm endpoint is invalid".to_owned());
         }
-        if api_key.trim().is_empty() {
-            return Err("direct Last.fm API key is unavailable".to_owned());
-        }
         Ok(Self {
             endpoint: endpoint.to_owned(),
             api_key: api_key.to_owned(),
@@ -207,6 +204,19 @@ impl LastFmClient {
         recording_mbid: Option<&str>,
         validators: Option<&Validators>,
     ) -> Result<ResponseEnvelope<SimilarTrack>, LastFmError> {
+        if self.api_key.is_empty() {
+            let mbid = recording_mbid
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    LastFmError::permanent("ListenBrainz recording MBID is unavailable")
+                })?;
+            let request = self.agent
+                .get(&format!("{}/similar-recordings/json", self.endpoint))
+                .set("User-Agent", "bliss-guidance-listenbrainz/0.1 (https://github.com/chrober/bliss-guidance-listenbrainz)")
+                .query("recording_mbids", mbid)
+                .query("algorithm", "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000");
+            return self.parse_response(request, 25, validators, parse_similar_tracks);
+        }
         let mut request = self
             .base_request("track.getSimilar")
             .query("artist", artist)
@@ -227,6 +237,22 @@ impl LastFmClient {
         validators: Option<&Validators>,
     ) -> Result<ResponseEnvelope<SimilarArtist>, LastFmError> {
         let requested_limit = limit.value();
+        if self.api_key.is_empty() {
+            let mbid = artist_mbid
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| LastFmError::permanent("ListenBrainz artist MBID is unavailable"))?;
+            let request = self.agent
+                .get(&format!("{}/similar-artists/json", self.endpoint))
+                .set("User-Agent", "bliss-guidance-listenbrainz/0.1 (https://github.com/chrober/bliss-guidance-listenbrainz)")
+                .query("artist_mbids", mbid)
+                .query("algorithm", "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30");
+            return self.parse_response(
+                request,
+                requested_limit,
+                validators,
+                parse_similar_artists,
+            );
+        }
         let mut request = self
             .base_request("artist.getSimilar")
             .query("artist", artist)

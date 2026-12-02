@@ -1,4 +1,4 @@
-use bliss_guidance_lastfm::store::{
+use bliss_guidance_listenbrainz::store::{
     ArtistEdgeWrite, ArtistIdentity, ArtistObservationWrite, GraphStore, ObservationStatus,
 };
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ fn database_path(label: &str) -> PathBuf {
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "bliss-guidance-lastfm-identity-{label}-{}-{nonce}.sqlite",
+        "bliss-guidance-listenbrainz-identity-{label}-{}-{nonce}.sqlite",
         std::process::id()
     ))
 }

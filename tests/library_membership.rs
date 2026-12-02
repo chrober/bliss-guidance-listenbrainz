@@ -1,4 +1,4 @@
-use bliss_guidance_lastfm::store::GraphStore;
+use bliss_guidance_listenbrainz::store::GraphStore;
 use rusqlite::Connection;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,16 +17,17 @@ fn library_membership_refresh_tracks_additions_removals_and_distinct_mbids() {
     let graph = dir.join("graph.db");
     let db = Connection::open(&library).unwrap();
     db.execute_batch("CREATE TABLE contributors(id INTEGER PRIMARY KEY,name TEXT,musicbrainz_id TEXT); CREATE TABLE tracks(id INTEGER PRIMARY KEY,remote INTEGER); CREATE TABLE contributor_track(contributor INTEGER,track INTEGER); INSERT INTO tracks VALUES(1,0),(2,1); INSERT INTO contributors VALUES(1,'First','mbid-1'),(2,'Shared','mbid-2'),(3,'Shared','mbid-3'),(4,'Remote',NULL); INSERT INTO contributor_track VALUES(1,1),(2,1),(3,1),(4,2);").unwrap();
-    let local = bliss_guidance_lastfm::library_membership::LocalLibrary::load(&library).unwrap();
+    let local =
+        bliss_guidance_listenbrainz::library_membership::LocalLibrary::load(&library).unwrap();
     assert!(local
-        .matching(&bliss_guidance_lastfm::store::ArtistIdentity {
+        .matching(&bliss_guidance_listenbrainz::store::ArtistIdentity {
             name: "Shared".into(),
             mbid: None
         })
         .is_none());
     assert_eq!(
         local
-            .matching(&bliss_guidance_lastfm::store::ArtistIdentity {
+            .matching(&bliss_guidance_listenbrainz::store::ArtistIdentity {
                 name: "Shared".into(),
                 mbid: Some("mbid-3".into())
             })
@@ -35,7 +36,7 @@ fn library_membership_refresh_tracks_additions_removals_and_distinct_mbids() {
             .as_deref(),
         Some("mbid-3")
     );
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .arg("refresh-library-membership")
         .arg(&library)
         .arg(&graph)
@@ -46,11 +47,11 @@ fn library_membership_refresh_tracks_additions_removals_and_distinct_mbids() {
     assert_eq!(store.statistics().unwrap().library_artists, 3);
     drop(store);
     db.execute_batch("DELETE FROM contributor_track WHERE contributor=1; INSERT INTO contributors VALUES(5,'New Artist',NULL); INSERT INTO contributor_track VALUES(5,1);").unwrap();
-    bliss_guidance_lastfm::library_membership::refresh(&library, &graph).unwrap();
+    bliss_guidance_listenbrainz::library_membership::refresh(&library, &graph).unwrap();
     let store = GraphStore::open(&graph).unwrap();
     assert_eq!(store.statistics().unwrap().library_artists, 3);
     let new = store
-        .find_artist(&bliss_guidance_lastfm::store::ArtistIdentity {
+        .find_artist(&bliss_guidance_listenbrainz::store::ArtistIdentity {
             mbid: None,
             name: "New Artist".to_owned(),
         })
@@ -58,7 +59,7 @@ fn library_membership_refresh_tracks_additions_removals_and_distinct_mbids() {
         .unwrap();
     assert!(store.is_library_artist(new).unwrap());
     let old = store
-        .find_artist(&bliss_guidance_lastfm::store::ArtistIdentity {
+        .find_artist(&bliss_guidance_listenbrainz::store::ArtistIdentity {
             mbid: Some("mbid-1".into()),
             name: "First".into(),
         })
@@ -86,7 +87,7 @@ fn invalid_library_does_not_replace_the_existing_membership() {
         .replace_library_membership("old", "old", 1, &[artist])
         .unwrap();
     drop(store);
-    assert!(bliss_guidance_lastfm::library_membership::refresh(&library, &graph).is_err());
+    assert!(bliss_guidance_listenbrainz::library_membership::refresh(&library, &graph).is_err());
     let store = GraphStore::open(&graph).unwrap();
     assert!(store.is_library_artist(artist).unwrap());
     assert!(!library.exists());
@@ -94,7 +95,7 @@ fn invalid_library_does_not_replace_the_existing_membership() {
 
 #[test]
 fn provider_prepare_refreshes_membership_in_background_without_a_bulk_update() {
-    use bliss_guidance_lastfm::store::{ArtistObservationWrite, ObservationStatus};
+    use bliss_guidance_listenbrainz::store::{ArtistObservationWrite, ObservationStatus};
     use std::io::Write;
     let dir = std::env::temp_dir().join(format!(
         "lastfm-membership-prepare-{}-{}",
@@ -138,7 +139,7 @@ fn provider_prepare_refreshes_membership_in_background_without_a_bulk_update() {
         )
         .unwrap();
     drop(store);
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-listenbrainz"))
         .env("BLISS_GUIDANCE_LASTFM_API_KEY", "fixture")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

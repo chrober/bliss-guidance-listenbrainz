@@ -1,5 +1,5 @@
-use bliss_guidance_lastfm::legacy_cache::{migrate_legacy_cache, MigrationOutcome};
-use bliss_guidance_lastfm::store::{ArtistIdentity, GraphStore, ObservationStatus};
+use bliss_guidance_listenbrainz::legacy_cache::{migrate_legacy_cache, MigrationOutcome};
+use bliss_guidance_listenbrainz::store::{ArtistIdentity, GraphStore, ObservationStatus};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,7 +9,7 @@ fn temporary_path(label: &str, extension: &str) -> PathBuf {
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "bliss-guidance-lastfm-migration-{label}-{}-{nonce}.{extension}",
+        "bliss-guidance-listenbrainz-migration-{label}-{}-{nonce}.{extension}",
         std::process::id()
     ))
 }

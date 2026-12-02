@@ -47,30 +47,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - asset: bliss-guidance-lastfm-x86_64-linux
+          - asset: bliss-guidance-listenbrainz-x86_64-linux
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            binary: bliss-guidance-lastfm
+            binary: bliss-guidance-listenbrainz
             cross: false
-          - asset: bliss-guidance-lastfm-aarch64-linux
+          - asset: bliss-guidance-listenbrainz-aarch64-linux
             runner: ubuntu-latest
             target: aarch64-unknown-linux-gnu
-            binary: bliss-guidance-lastfm
+            binary: bliss-guidance-listenbrainz
             cross: true
-          - asset: bliss-guidance-lastfm-armhf-linux
+          - asset: bliss-guidance-listenbrainz-armhf-linux
             runner: ubuntu-latest
             target: armv7-unknown-linux-gnueabihf
-            binary: bliss-guidance-lastfm
+            binary: bliss-guidance-listenbrainz
             cross: true
-          - asset: bliss-guidance-lastfm-mac
+          - asset: bliss-guidance-listenbrainz-mac
             runner: macos-latest
             target: x86_64-apple-darwin
-            binary: bliss-guidance-lastfm
+            binary: bliss-guidance-listenbrainz
             cross: false
-          - asset: bliss-guidance-lastfm-windows.exe
+          - asset: bliss-guidance-listenbrainz-windows.exe
             runner: windows-latest
             target: x86_64-pc-windows-msvc
-            binary: bliss-guidance-lastfm.exe
+            binary: bliss-guidance-listenbrainz.exe
             cross: false
     steps:
       - uses: actions/checkout@v4
@@ -128,13 +128,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p source-assets
-          python scripts/build_source_archive.py --repo . --commit "$GITHUB_SHA" --output source-assets/bliss-guidance-lastfm-source.tar.gz
-          python scripts/build_license_bundle.py source-assets/bliss-guidance-lastfm-source.tar.gz source-assets/bliss-guidance-lastfm-third-party-licenses.zip
-          (cd source-assets && sha256sum bliss-guidance-lastfm-source.tar.gz > bliss-guidance-lastfm-source.tar.gz.sha256)
-          (cd source-assets && sha256sum bliss-guidance-lastfm-third-party-licenses.zip > bliss-guidance-lastfm-third-party-licenses.zip.sha256)
+          python scripts/build_source_archive.py --repo . --commit "$GITHUB_SHA" --output source-assets/bliss-guidance-listenbrainz-source.tar.gz
+          python scripts/build_license_bundle.py source-assets/bliss-guidance-listenbrainz-source.tar.gz source-assets/bliss-guidance-listenbrainz-third-party-licenses.zip
+          (cd source-assets && sha256sum bliss-guidance-listenbrainz-source.tar.gz > bliss-guidance-listenbrainz-source.tar.gz.sha256)
+          (cd source-assets && sha256sum bliss-guidance-listenbrainz-third-party-licenses.zip > bliss-guidance-listenbrainz-third-party-licenses.zip.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: bliss-guidance-lastfm-source
+          name: bliss-guidance-listenbrainz-source
           path: source-assets/*
           if-no-files-found: error
 
@@ -159,7 +159,7 @@ jobs:
           echo "tag=v${version#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          pattern: bliss-guidance-lastfm-*
+          pattern: bliss-guidance-listenbrainz-*
           path: release-assets
           merge-multiple: true
       - name: Publish GitHub release
@@ -170,8 +170,8 @@ jobs:
           PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
           set -euo pipefail
-          printf '# bliss-guidance-lastfm %s\n\nNative Last.fm guidance-provider binaries for compatible Bliss guidance hosts.\n\nBuilt from commit %s after fmt, clippy, and test gates.\n' "$VERSION" "$GITHUB_SHA" > release-notes.md
-          printf '\n[Source archive](https://github.com/%s/releases/download/%s/bliss-guidance-lastfm-source.tar.gz) (see `SOURCE_ARCHIVE_README.txt` inside) · [Third-party licenses](https://github.com/%s/releases/download/%s/bliss-guidance-lastfm-third-party-licenses.zip). SHA-256 files are available with the assets.\n' "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> release-notes.md
+          printf '# bliss-guidance-listenbrainz %s\n\nNative Last.fm guidance-provider binaries for compatible Bliss guidance hosts.\n\nBuilt from commit %s after fmt, clippy, and test gates.\n' "$VERSION" "$GITHUB_SHA" > release-notes.md
+          printf '\n[Source archive](https://github.com/%s/releases/download/%s/bliss-guidance-listenbrainz-source.tar.gz) (see `SOURCE_ARCHIVE_README.txt` inside) · [Third-party licenses](https://github.com/%s/releases/download/%s/bliss-guidance-listenbrainz-third-party-licenses.zip). SHA-256 files are available with the assets.\n' "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> release-notes.md
           prerelease_flag=()
           if [ "$PRERELEASE" = true ]; then prerelease_flag=(--prerelease); fi
           remote_tag="$(git ls-remote --tags origin "refs/tags/$TAG")"
@@ -182,5 +182,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release already exists: $TAG; refusing to overwrite assets" >&2; exit 1
           else
-            gh release create "$TAG" release-assets/* --target "$GITHUB_SHA" --title "bliss-guidance-lastfm $VERSION" --notes-file release-notes.md "${prerelease_flag[@]}"
+            gh release create "$TAG" release-assets/* --target "$GITHUB_SHA" --title "bliss-guidance-listenbrainz $VERSION" --notes-file release-notes.md "${prerelease_flag[@]}"
           fi
