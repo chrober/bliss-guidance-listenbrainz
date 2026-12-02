@@ -2,6 +2,17 @@ use bliss_guidance_lastfm::lastfm_api::{parse_similar_artists, parse_similar_tra
 use serde_json::json;
 
 #[test]
+fn native_provider_reports_listenbrainz_identity() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_bliss-guidance-lastfm"))
+        .args(["version", "--json"])
+        .output()
+        .expect("run provider version command");
+    assert!(output.status.success());
+    let info: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    assert_eq!(info["provider_id"], "listenbrainz-guidance");
+}
+
+#[test]
 fn listenbrainz_artist_results_preserve_mbid_and_score() {
     let response = json!([
         {"artist_mbid": "10adbe5e-a2c0-4bf3-8249-2b4cbf6e6ca8", "name": "Massive Attack", "score": 7781, "reference_mbid": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11"}

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, BufRead, Write};
 
-const PROVIDER_ID: &str = "lastfm-guidance";
+const PROVIDER_ID: &str = "listenbrainz-guidance";
 const PROVIDER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROGRAM: &str = env!("CARGO_PKG_NAME");
 
@@ -891,7 +891,7 @@ mod tests {
     fn version_metadata_identifies_lastfm_provider_and_spi() {
         let metadata = version_metadata_json();
         assert!(metadata.contains("\"program\":\"bliss-guidance-lastfm\""));
-        assert!(metadata.contains("\"provider_id\":\"lastfm-guidance\""));
+        assert!(metadata.contains("\"provider_id\":\"listenbrainz-guidance\""));
         assert!(metadata.contains("\"spi_version\":"));
         assert!(metadata.contains("\"acquisition_modes\":[\"artifact\",\"direct\"]"));
         assert!(metadata.contains("\"offline_graph_schema_version\":2"));
@@ -928,7 +928,7 @@ mod tests {
     #[test]
     fn manifest_identifies_guidance_provider() {
         let manifest = Provider::manifest();
-        assert_eq!(manifest.provider_id, "lastfm-guidance");
+        assert_eq!(manifest.provider_id, "listenbrainz-guidance");
         assert_eq!(manifest.protocol, PROTOCOL_NAME);
         assert_eq!(
             manifest.capabilities,

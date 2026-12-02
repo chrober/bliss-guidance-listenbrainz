@@ -62,7 +62,7 @@ fn push_log_event(
         "level": level,
         "phase": "prepare",
         "event": event,
-        "provider_id": "lastfm-guidance",
+        "provider_id": "listenbrainz-guidance",
         "operation": operation,
         "source": source,
         "cache_state": cache_state,
