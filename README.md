@@ -1,3 +1,7 @@
+# Work in progress: ListenBrainz guidance
+
+This is an incomplete working copy of the Last.fm provider. It still identifies itself as Last.fm and is not safe to deploy as a separate provider. ListenBrainz acquisition, isolated storage, scoring and host integration are not yet implemented.
+
 # bliss-guidance-lastfm
 
 `bliss-guidance-lastfm` is a provider addon for a Bliss-first host using the

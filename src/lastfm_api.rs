@@ -352,6 +352,28 @@ fn response_headers(response: &ureq::Response) -> ResponseHeaders {
 }
 
 pub fn parse_similar_tracks(payload: &Value) -> Result<Vec<SimilarTrack>, String> {
+    if let Some(tracks) = payload.as_array() {
+        return Ok(tracks
+            .iter()
+            .filter_map(|track| {
+                let artist = track.get("artist_credit_name")?.as_str()?.trim();
+                let title = track.get("recording_name")?.as_str()?.trim();
+                let recording_mbid = optional_text(track.get("recording_mbid"))?;
+                let artist_mbid = track
+                    .get("artist_credit_mbids")
+                    .and_then(Value::as_array)
+                    .filter(|ids| ids.len() == 1)
+                    .and_then(|ids| optional_text(ids.first()));
+                (!artist.is_empty() && !title.is_empty()).then(|| SimilarTrack {
+                    artist: artist.to_owned(),
+                    title: title.to_owned(),
+                    artist_mbid,
+                    recording_mbid: Some(recording_mbid),
+                    score: track.get("score").and_then(Value::as_f64),
+                })
+            })
+            .collect());
+    }
     if is_not_found(payload) {
         return Ok(Vec::new());
     }
@@ -378,6 +400,20 @@ pub fn parse_similar_tracks(payload: &Value) -> Result<Vec<SimilarTrack>, String
 }
 
 pub fn parse_similar_artists(payload: &Value) -> Result<Vec<SimilarArtist>, String> {
+    if let Some(artists) = payload.as_array() {
+        return Ok(artists
+            .iter()
+            .filter_map(|artist| {
+                let name = artist.get("name")?.as_str()?.trim();
+                let mbid = optional_text(artist.get("artist_mbid"))?;
+                (!name.is_empty()).then(|| SimilarArtist {
+                    name: name.to_owned(),
+                    mbid: Some(mbid),
+                    score: artist.get("score").and_then(Value::as_f64),
+                })
+            })
+            .collect());
+    }
     if is_not_found(payload) {
         return Ok(Vec::new());
     }
