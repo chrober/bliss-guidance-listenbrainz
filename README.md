@@ -6,7 +6,7 @@
 
 ## How it fits
 
-The separately installed Bliss Guidance: ListenBrainz Lyrion plugin supplies trusted configuration and defaults. A compatible host starts the native process, passes the effective settings and anchors, and applies the returned signals to eligible candidates. The Lyrion plugin repository and packages are not yet published.
+The separately installed [Bliss Guidance: ListenBrainz Lyrion plugin](https://github.com/chrober/lms-guidance-listenbrainz) supplies trusted configuration and defaults. A compatible host starts the native process, passes the effective settings and anchors, and applies the returned signals to eligible candidates. The Lyrion plugin's first release is not yet available.
 
 - Provider ID: `listenbrainz-guidance`.
 - `listenbrainz_track`: recording similarity; supports the host's `bounded_influence` policy.
