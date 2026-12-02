@@ -128,9 +128,9 @@ impl Provider {
                     "request_deadline_ms": {"type": "integer", "minimum": 100, "maximum": 60000},
                     "max_concurrent_requests": {"type": "integer", "minimum": 1, "maximum": 8},
                     "api_endpoint": {"type": "string"},
-                    "lastfm_track_influence": {"type": "integer", "minimum": 0, "maximum": 100},
-                    "lastfm_artist_mode": {"enum": ["target_share", "bounded_influence"]},
-                    "lastfm_artist_level": {"type": "integer", "minimum": 0, "maximum": 100}
+                    "listenbrainz_track_influence": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "listenbrainz_artist_mode": {"enum": ["target_share", "bounded_influence"]},
+                    "listenbrainz_artist_level": {"type": "integer", "minimum": 0, "maximum": 100}
                     ,"diagnostic_level": {"enum": ["warning", "info", "debug"]}
                 },
                 "additionalProperties": false
