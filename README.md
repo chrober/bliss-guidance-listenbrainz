@@ -2,11 +2,9 @@
 
 `bliss-guidance-listenbrainz` is a native provider for the [Bliss guidance SPI](https://github.com/chrober/bliss-playlist-guidance-spi). It supplies ListenBrainz **similar-artist** and **similar-recording** evidence to compatible Bliss-first hosts. The provider does not choose tracks or control playback: hosts retain responsibility for acoustic quality, eligibility, repeat rules and selection.
 
-> **Development status:** The native provider, Lyrion plugin and host integrations are not yet published as a coordinated release. ListenBrainz acquisition and scoring are implemented and being tested with development builds; platform packaging and full host integration still require release verification.
-
 ## How it fits
 
-The separately installed [Bliss Guidance: ListenBrainz Lyrion plugin](https://github.com/chrober/lms-guidance-listenbrainz) supplies trusted configuration and defaults. A compatible host starts the native process, passes the effective settings and anchors, and applies the returned signals to eligible candidates. The Lyrion plugin's first release is not yet available.
+The separately installed [Bliss Guidance: ListenBrainz Lyrion plugin](https://github.com/chrober/lms-guidance-listenbrainz) supplies trusted configuration and defaults. A compatible host starts the native process, passes the effective settings and anchors, and applies the returned signals to eligible candidates.
 
 - Provider ID: `listenbrainz-guidance`.
 - `listenbrainz_track`: recording similarity; supports the host's `bounded_influence` policy.
