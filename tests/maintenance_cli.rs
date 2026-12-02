@@ -116,6 +116,21 @@ fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
 }
 
 #[test]
+fn listenbrainz_sync_configuration_error_names_the_right_service() {
+    let store = temp_path("listenbrainz-invalid", "sqlite");
+    let request_path = request(
+        &store,
+        serde_json::json!({"acquisition_mode":"listenbrainz"}),
+    );
+    let output = run("sync", &request_path);
+    assert!(!output.status.success());
+    let event: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let error = event["error"].as_str().unwrap();
+    assert!(error.contains("ListenBrainz"), "wrong provider: {error}");
+    assert!(!error.contains("Last.fm"), "wrong provider: {error}");
+}
+
+#[test]
 fn sync_counts_unique_resolved_library_artists_without_merging_distinct_mbids() {
     use bliss_guidance_listenbrainz::store::{
         ArtistObservationWrite, GraphStore, ObservationStatus,

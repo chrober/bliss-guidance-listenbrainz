@@ -658,7 +658,17 @@ fn handle(provider: &mut Provider, request: GuidanceRequest) -> GuidanceResponse
                     .and_then(serde_json::Value::as_str),
                 Some("direct" | "listenbrainz")
             ) {
-                provider.prepare_direct(&options, &anchors)
+                provider
+                    .prepare_direct(&options, &anchors)
+                    .map_err(|error| {
+                        bliss_guidance_listenbrainz::provider_error(
+                            error,
+                            options
+                                .get("acquisition_mode")
+                                .and_then(serde_json::Value::as_str)
+                                == Some("listenbrainz"),
+                        )
+                    })
             } else {
                 provider.prepare_with_anchors(&artifacts, &resources, &anchors)
             };

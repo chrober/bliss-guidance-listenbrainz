@@ -442,7 +442,7 @@ impl DirectPrepared {
                 None,
                 None,
                 Some(serde_json::json!({
-                    "source": "API Key",
+                    "source": if options.listenbrainz { "ListenBrainz" } else { "API Key" },
                     "anchors": anchors.len(),
                     "track_lookups": track_queries.len(),
                     "artist_lookups": artist_queries.len(),
@@ -806,7 +806,9 @@ impl DirectPrepared {
                 Some(task.source()),
                 Some("miss"),
                 None,
-                Some(serde_json::json!({"error": error})),
+                Some(
+                    serde_json::json!({"error": crate::provider_error(error, options.listenbrainz)}),
+                ),
             );
         }
         if !artist_queries.is_empty() {

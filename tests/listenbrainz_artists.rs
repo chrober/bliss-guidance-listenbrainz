@@ -4,6 +4,31 @@ use bliss_guidance_listenbrainz::lastfm_api::{
 use serde_json::json;
 
 #[test]
+fn preparation_diagnostics_identify_listenbrainz_as_the_source() {
+    use bliss_guidance_listenbrainz::direct::{DirectOptions, DirectPrepared};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let store = std::env::temp_dir().join(format!(
+        "listenbrainz-source-{}-{}.sqlite",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let options = DirectOptions::from_prepare_options(&json!({"acquisition_mode":"listenbrainz", "store_path":store, "request_deadline_ms":3000, "max_concurrent_requests":1, "diagnostic_level":"info"})).unwrap();
+    let (_, diagnostics) = DirectPrepared::prepare(&options, &[]).unwrap();
+    let events = diagnostics.details.unwrap()["log_events_v1"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let started = events
+        .iter()
+        .find(|event| event["event"] == "lastfm_prepare_started")
+        .unwrap();
+    assert_eq!(started["details"]["source"], "ListenBrainz");
+}
+
+#[test]
 fn prepared_recording_evidence_scores_only_matching_recordings() {
     use bliss_guidance_listenbrainz::direct::{DirectOptions, DirectPrepared};
     use bliss_playlist_guidance_spi::{Anchor, Candidate, GuidanceScope, ScoreContext};

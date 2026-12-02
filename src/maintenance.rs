@@ -33,9 +33,9 @@ pub struct GraphRequest {
 impl GraphRequest {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
         let bytes = std::fs::read(path)
-            .map_err(|error| format!("cannot read Last.fm graph request: {error}"))?;
+            .map_err(|error| format!("cannot read similarity graph request: {error}"))?;
         serde_json::from_slice(&bytes)
-            .map_err(|error| format!("Last.fm graph request is invalid: {error}"))
+            .map_err(|error| format!("similarity graph request is invalid: {error}"))
     }
 
     fn require_api_key(&self) -> Result<String, String> {
@@ -76,13 +76,19 @@ pub fn run_graph_command(
     output: &mut impl Write,
 ) -> Result<(), String> {
     let request = GraphRequest::load(request_path)?;
-    match command {
+    let result = match command {
         "status" => status(&request, output),
         "sync" => sync(&request, output),
         "compact" => compact(&request, output),
         "delete" => delete(&request, output),
         _ => Err(format!("unsupported Last.fm graph command {command}")),
-    }
+    };
+    result.map_err(|error| {
+        crate::provider_error(
+            error,
+            request.acquisition_mode.as_deref() == Some("listenbrainz"),
+        )
+    })
 }
 
 fn status(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
@@ -276,7 +282,10 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                                 root.name,
                                 index + 1,
                                 total,
-                                error.diagnostic()
+                                crate::provider_error(
+                                    error.diagnostic(),
+                                    service == "ListenBrainz"
+                                )
                             );
                             emit_json(output, &progress)?;
                             return Ok(());
@@ -295,7 +304,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                             root.name,
                             index + 1,
                             total,
-                            error.diagnostic()
+                            crate::provider_error(error.diagnostic(), service == "ListenBrainz")
                         );
                         emit_json(output, &progress)?;
                         return Ok(());
@@ -312,7 +321,7 @@ fn sync(request: &GraphRequest, output: &mut impl Write) -> Result<(), String> {
                             root.name,
                             index + 1,
                             total,
-                            error.diagnostic()
+                            crate::provider_error(error.diagnostic(), service == "ListenBrainz")
                         ));
                     }
                 }
