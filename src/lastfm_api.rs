@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
+pub const LISTENBRAINZ_RECORDING_ALGORITHM: &str = "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000";
+pub const LISTENBRAINZ_ARTIST_ALGORITHM: &str =
+    "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArtistLimit {
     Unlimited,
@@ -214,7 +218,7 @@ impl LastFmClient {
                 .get(&format!("{}/similar-recordings/json", self.endpoint))
                 .set("User-Agent", "bliss-guidance-listenbrainz/0.1 (https://github.com/chrober/bliss-guidance-listenbrainz)")
                 .query("recording_mbids", mbid)
-                .query("algorithm", "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000");
+                .query("algorithm", LISTENBRAINZ_RECORDING_ALGORITHM);
             return self.parse_response(request, 25, validators, parse_similar_tracks);
         }
         let mut request = self
@@ -245,7 +249,7 @@ impl LastFmClient {
                 .get(&format!("{}/similar-artists/json", self.endpoint))
                 .set("User-Agent", "bliss-guidance-listenbrainz/0.1 (https://github.com/chrober/bliss-guidance-listenbrainz)")
                 .query("artist_mbids", mbid)
-                .query("algorithm", "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30");
+                .query("algorithm", LISTENBRAINZ_ARTIST_ALGORITHM);
             return self.parse_response(
                 request,
                 requested_limit,

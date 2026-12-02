@@ -51,8 +51,7 @@ fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
                     let mut request = [0; 4096];
                     let n = stream.read(&mut request).unwrap();
                     let request = String::from_utf8_lossy(&request[..n]).into_owned();
-                    let body =
-                        r#"[{"artist_mbid":"related-artist","name":"Related Artist","score":100}]"#;
+                    let body = r#"[{"artist_mbid":"related-artist","name":"Related Artist","score":100},{"artist_mbid":"related-artist-2","name":"Another Artist","score":90},{"artist_mbid":"related-artist-3","name":"Third Artist","score":80}]"#;
                     write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
                     return request;
                 }
@@ -77,7 +76,7 @@ fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
     })).unwrap()).unwrap();
     let request_path = request(
         &store,
-        serde_json::json!({"acquisition_mode":"listenbrainz", "roots_path":roots, "api_endpoint":endpoint}),
+        serde_json::json!({"acquisition_mode":"listenbrainz", "roots_path":roots, "api_endpoint":endpoint, "artist_result_limit":2}),
     );
     let output = run("sync", &request_path);
     let captured = worker.join().unwrap();
@@ -98,7 +97,12 @@ fn listenbrainz_sync_fetches_and_stores_artists_without_api_key() {
         })
         .unwrap()
         .unwrap();
-    assert!(graph.artist_observation(id).unwrap().is_some());
+    let observation = graph.artist_observation(id).unwrap().unwrap();
+    assert_eq!(
+        observation.edges.len(),
+        2,
+        "storage respects the configured limit even when ListenBrainz returns more"
+    );
 }
 
 #[test]

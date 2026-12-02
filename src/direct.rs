@@ -295,7 +295,19 @@ impl FetchTask {
         }
     }
 
-    fn sanitized_request(&self) -> Value {
+    fn sanitized_request(&self, listenbrainz: bool, artist_limit: ArtistLimit) -> Value {
+        if listenbrainz {
+            return match self {
+                Self::Track { recording_mbid, .. } => serde_json::json!({
+                    "method": "GET", "path": "/similar-recordings/json",
+                    "query": {"recording_mbids": recording_mbid, "algorithm": crate::lastfm_api::LISTENBRAINZ_RECORDING_ALGORITHM}
+                }),
+                Self::Artist { artist_mbid, .. } => serde_json::json!({
+                    "method": "GET", "path": "/similar-artists/json",
+                    "query": {"artist_mbids": artist_mbid, "algorithm": crate::lastfm_api::LISTENBRAINZ_ARTIST_ALGORITHM}
+                }),
+            };
+        }
         match self {
             Self::Track {
                 artist,
@@ -312,7 +324,7 @@ impl FetchTask {
                 ..
             } => serde_json::json!({
                 "method": self.operation(), "artist": artist,
-                "mbid": artist_mbid, "limit": 25,
+                "mbid": artist_mbid, "limit": artist_limit.value(),
             }),
         }
     }
@@ -497,7 +509,9 @@ impl DirectPrepared {
                         Some(task.source()),
                         Some("miss"),
                         None,
-                        Some(serde_json::json!({"request": task.sanitized_request()})),
+                        Some(
+                            serde_json::json!({"request": task.sanitized_request(options.listenbrainz, options.artist_result_limit)}),
+                        ),
                     );
                 }
                 misses.push(task);
@@ -611,7 +625,9 @@ impl DirectPrepared {
                         Some(task.source()),
                         Some("miss"),
                         None,
-                        Some(serde_json::json!({"request": task.sanitized_request()})),
+                        Some(
+                            serde_json::json!({"request": task.sanitized_request(options.listenbrainz, options.artist_result_limit)}),
+                        ),
                     );
                 }
                 misses.push(task);
@@ -1329,7 +1345,12 @@ fn persist_response(
                 return Ok(true);
             }
             let mut edges = Vec::with_capacity(response.results.len());
+            let mut seen_targets = std::collections::HashSet::new();
             for (index, target) in response.results.iter().enumerate() {
+                if response.requested_limit > 0 && edges.len() >= response.requested_limit as usize
+                {
+                    break;
+                }
                 let identity = ArtistIdentity {
                     mbid: target.mbid.clone(),
                     name: target.name.clone(),
@@ -1355,6 +1376,9 @@ fn persist_response(
                         }
                     }
                 };
+                if !seen_targets.insert(target_id) {
+                    continue;
+                }
                 edges.push(ArtistEdgeWrite {
                     target_artist_id: target_id,
                     rank: index as u32 + 1,
@@ -1674,6 +1698,22 @@ fn optional_refresh_days(
 #[cfg(test)]
 mod log_tests {
     use super::*;
+
+    #[test]
+    fn listenbrainz_request_diagnostics_describe_the_actual_artist_endpoint() {
+        let task = FetchTask::Artist {
+            key: "fixture".into(),
+            source_id: 1,
+            artist: "Example".into(),
+            artist_mbid: Some("artist-id".into()),
+            existing: None,
+        };
+        let request = task.sanitized_request(true, ArtistLimit::Unlimited);
+        assert_eq!(request["path"], "/similar-artists/json");
+        assert_eq!(request["query"]["artist_mbids"], "artist-id");
+        assert!(request["query"].get("limit").is_none());
+        assert!(request.get("limit").is_none());
+    }
 
     #[test]
     fn warning_survives_when_info_events_fill_the_diagnostic_budget() {
