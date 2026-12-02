@@ -415,11 +415,15 @@ impl Provider {
         let matched = signals.len();
         let track_supported = signals
             .iter()
-            .filter(|signal| signal.channel == "lastfm_track")
+            .filter(|signal| {
+                signal.channel == "listenbrainz_track" || signal.channel == "lastfm_track"
+            })
             .count();
         let artist_supported = signals
             .iter()
-            .filter(|signal| signal.channel == "lastfm_artist")
+            .filter(|signal| {
+                signal.channel == "listenbrainz_artist" || signal.channel == "lastfm_artist"
+            })
             .count();
         let log_events = if self.diagnostic_level == "debug" {
             vec![provider_log_event(

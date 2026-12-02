@@ -121,7 +121,7 @@ fn protocol_prepares_listenbrainz_without_artifacts_or_api_key() {
     let request = GuidanceRequest::Prepare {
         spi_version: SPI_VERSION,
         job_id: "fixture".into(),
-        options: json!({"acquisition_mode":"listenbrainz", "api_endpoint":endpoint, "store_path":store, "request_deadline_ms":3000, "max_concurrent_requests":1}),
+        options: json!({"acquisition_mode":"listenbrainz", "api_endpoint":endpoint, "store_path":store, "request_deadline_ms":3000, "max_concurrent_requests":1, "diagnostic_level":"debug"}),
         artifacts: vec![],
         resources: vec![],
         anchors: vec![anchor],
@@ -179,10 +179,21 @@ fn protocol_prepares_listenbrainz_without_artifacts_or_api_key() {
     );
     assert!(contacted, "ListenBrainz endpoint was not contacted");
     match score_response {
-        GuidanceResponse::Scores { signals, .. } => {
+        GuidanceResponse::Scores {
+            signals,
+            diagnostics,
+            ..
+        } => {
             assert_eq!(signals.len(), 1);
             assert_eq!(signals[0].channel, "listenbrainz_artist");
             assert_eq!(signals[0].candidate_id, "match");
+            let details = diagnostics.details.unwrap();
+            let events = details["log_events_v1"].as_array().unwrap();
+            let scoring = events
+                .iter()
+                .find(|event| event["event"] == "lastfm_scoring_completed")
+                .unwrap();
+            assert_eq!(scoring["details"]["similar_artist_supported"], 1);
         }
         other => panic!("expected scores, got {other:?}"),
     }

@@ -15,6 +15,51 @@ fn database_path(label: &str) -> PathBuf {
     ))
 }
 
+#[test]
+fn concurrent_writers_resolve_the_same_artist_without_unique_conflicts() {
+    use std::sync::{Arc, Barrier};
+    let path = database_path("concurrent-artists");
+    GraphStore::open(&path).unwrap();
+    let workers = 12;
+    let barrier = Arc::new(Barrier::new(workers));
+    let threads: Vec<_> = (0..workers)
+        .map(|_| {
+            let path = path.clone();
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                let store = GraphStore::open(&path).unwrap();
+                barrier.wait();
+                (0..40)
+                    .map(|index| {
+                        store.upsert_artist(
+                            Some(&format!("artist-{index}")),
+                            &format!("Artist {index}"),
+                            100,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let rows: Vec<Vec<i64>> = threads
+        .into_iter()
+        .map(|thread| {
+            thread
+                .join()
+                .unwrap()
+                .into_iter()
+                .map(|result| {
+                    result
+                        .unwrap_or_else(|error| panic!("concurrent artist upsert failed: {error}"))
+                })
+                .collect()
+        })
+        .collect();
+    for row in &rows[1..] {
+        assert_eq!(row, &rows[0], "all writers must resolve the same IDs");
+    }
+}
+
 fn observation(payload_hash: &str, status: ObservationStatus) -> ArtistObservationWrite {
     ArtistObservationWrite {
         fetched_at: 1_700_000_000,

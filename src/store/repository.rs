@@ -539,79 +539,15 @@ impl GraphStore {
         identity: &ArtistIdentity,
         now: i64,
     ) -> Result<i64, String> {
-        let mbid = normalized_mbid(identity.mbid.as_deref());
-        let name = identity.name.trim();
-        if name.is_empty() {
-            return Err("Last.fm graph artist name is empty".to_owned());
-        }
-        let normalized = normalize_name(name);
-        let existing = if let Some(mbid) = mbid.as_deref() {
-            let by_mbid = self
-                .connection
-                .query_row(
-                    "SELECT artist_id FROM artists WHERE artist_mbid = ?1",
-                    [mbid],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|error| format!("cannot resolve Last.fm graph artist MBID: {error}"))?;
-            if by_mbid.is_some() {
-                by_mbid
-            } else {
-                let name_only = self
-                    .connection
-                    .query_row(
-                        "SELECT artist_id FROM artists WHERE artist_mbid IS NULL AND normalized_name = ?1",
-                        [&normalized],
-                        |row| row.get::<_, i64>(0),
-                    )
-                    .optional()
-                    .map_err(|error| format!("cannot resolve Last.fm name-only artist: {error}"))?;
-                if let Some(artist_id) = name_only {
-                    self.connection
-                        .execute(
-                            "UPDATE artists SET artist_mbid = ?1 WHERE artist_id = ?2",
-                            params![mbid, artist_id],
-                        )
-                        .map_err(|error| {
-                            format!("cannot promote Last.fm graph artist identity: {error}")
-                        })?;
-                }
-                name_only
-            }
-        } else {
-            self.connection
-                .query_row(
-                    "SELECT artist_id FROM artists WHERE artist_mbid IS NULL AND normalized_name = ?1",
-                    [&normalized],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|error| format!("cannot resolve Last.fm graph artist: {error}"))?
-        };
-        let artist_id = if let Some(artist_id) = existing {
-            self.connection
-                .execute(
-                    "UPDATE artists SET canonical_name = ?1, normalized_name = ?2, last_seen_at = ?3 WHERE artist_id = ?4",
-                    params![name, normalized, now, artist_id],
-                )
-                .map_err(|error| format!("cannot update Last.fm graph artist: {error}"))?;
-            artist_id
-        } else {
-            self.connection
-                .execute(
-                    "INSERT INTO artists(artist_mbid, canonical_name, normalized_name, first_seen_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-                    params![mbid, name, normalized, now],
-                )
-                .map_err(|error| format!("cannot insert Last.fm graph artist: {error}"))?;
-            self.connection.last_insert_rowid()
-        };
-        self.connection
-            .execute(
-                "INSERT OR IGNORE INTO artist_aliases(artist_id, alias_kind, display_value, normalized_value) VALUES (?1, 'name', ?2, ?3)",
-                params![artist_id, name, normalized],
-            )
-            .map_err(|error| format!("cannot insert Last.fm graph artist alias: {error}"))?;
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )
+        .map_err(|error| format!("cannot start artist identity transaction: {error}"))?;
+        let artist_id = resolve_or_create_artist_on(&transaction, identity, now)?;
+        transaction
+            .commit()
+            .map_err(|error| format!("cannot commit artist identity transaction: {error}"))?;
         Ok(artist_id)
     }
 
@@ -1028,7 +964,7 @@ fn resolve_or_create_artist_on(
                 "INSERT INTO artists(artist_mbid, canonical_name, normalized_name, first_seen_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?4)",
                 params![mbid, name, normalized, now],
             )
-            .map_err(|error| format!("cannot insert Last.fm graph artist: {error}"))?;
+                .map_err(|error| format!("cannot insert ListenBrainz graph artist: {error}"))?;
         connection.last_insert_rowid()
     };
     connection
