@@ -1,217 +1,83 @@
-# Work in progress: ListenBrainz guidance
+# bliss-guidance-listenbrainz
 
-This is an incomplete working copy of the Last.fm provider. It still identifies itself as Last.fm and is not safe to deploy as a separate provider. ListenBrainz acquisition, isolated storage, scoring and host integration are not yet implemented.
+`bliss-guidance-listenbrainz` is a native provider for the [Bliss guidance SPI](https://github.com/chrober/bliss-playlist-guidance-spi). It supplies ListenBrainz **similar-artist** and **similar-recording** evidence to compatible Bliss-first hosts. The provider does not choose tracks or control playback: hosts retain responsibility for acoustic quality, eligibility, repeat rules and selection.
 
-# bliss-guidance-lastfm
+> **Development status:** The native provider, Lyrion plugin and host integrations are not yet published as a coordinated release. ListenBrainz acquisition and scoring are implemented and being tested with development builds; platform packaging and full host integration still require release verification.
 
-`bliss-guidance-lastfm` is a provider addon for a Bliss-first host using the
-[`bliss-playlist-guidance-spi`](https://github.com/chrober/bliss-playlist-guidance-spi).
-Current hosts use two acquisition modes. **Artifact mode** consumes a frozen,
-resolved `semantic-evidence-v1` artifact prepared by trusted host code (for
-example through LastMix). **Direct mode** obtains relations once during
-`prepare`, using an API key inherited only through the process environment,
-then persists them in a versioned provider-owned SQLite graph and freezes the
-relations needed by that job. Both modes return the same
-bounded `lastfm_track` and `lastfm_artist` guidance; `score` never performs
-network I/O.
+## How it fits
 
-The host-neutral wire contract is maintained by
-[bliss-playlist-guidance-spi](https://github.com/chrober/bliss-playlist-guidance-spi).
+The separately installed Bliss Guidance: ListenBrainz Lyrion plugin supplies trusted configuration and defaults. A compatible host starts the native process, passes the effective settings and anchors, and applies the returned signals to eligible candidates. The Lyrion plugin repository and packages are not yet published.
 
-Its SPI provider ID is `lastfm-guidance`. In artifact mode, trusted Lyrion host
-code and LastMix obtain and resolve evidence. In direct mode, this binary
-contacts Last.fm only during `prepare`.
+- Provider ID: `listenbrainz-guidance`.
+- `listenbrainz_track`: recording similarity; supports the host's `bounded_influence` policy.
+- `listenbrainz_artist`: artist similarity; supports `bounded_influence` and `target_share`.
+- Both channels support global and edge guidance. The host chooses policy and combines influences; the provider supplies advisory evidence.
 
-## Data and information flow
+## Data flow
 
 ```mermaid
 flowchart LR
-    S[Provider settings and host policy] --> H[Trusted native host]
-    L[LastMix adapter] --> E[Resolved LastMix artifact]
-    E -->|artifact prepare| P[bliss-guidance-lastfm]
-    K[API key in child environment] -->|direct prepare| P
-    F[(Last.fm API)] -->|direct prepare only| P
-    G[(lastfm-guidance.sqlite)] <-->|read-through and maintenance| P
-    A[Route anchors\ntrack IDs and metadata] -->|prepare| P
-    H -->|bounded candidates and context| P
-    P -->|GuidanceSignal and diagnostics| H
+    S["Provider settings and host overrides"] --> H["Compatible guidance host"]
+    H -->|"prepare: anchors and trusted options"| P["Native ListenBrainz provider"]
+    P <-->|"lookup during prepare"| L["ListenBrainz similarity API"]
+    P <--> G[("Artist similarity graph: SQLite")]
+    P <--> C[("Recording cache: JSON")]
+    H -->|"score: context and eligible candidates"| P
+    P -->|"bounded signals and diagnostics"| H
 ```
 
-The separately installed Lyrion provider owns the LastMix/API Key choice and
-its default channel settings. A compatible host owns opt-in and optional
-host/job overrides. In LastMix mode, trusted host integration resolves track-
-and artist-similarity observations against the frozen local inventory and
-writes only resolved candidate identities into `semantic-evidence-v1`.
+1. The host resolves settings and supplies anchor identities and trusted provider options to `prepare`.
+2. The provider reads cached artist or recording relationships and fetches missing or stale data as appropriate. Direct ListenBrainz lookups use MusicBrainz artist or recording IDs; no ListenBrainz account or API key is required. Missing IDs or results produce no corresponding evidence.
+3. The prepared relationships are frozen for the session. Newly fetched data can be persisted asynchronously; the response path does not wait for background database writes.
+4. `score` evaluates the host's candidate batches using prepared evidence; it does not make network requests. The host uses returned signals in its own selection process.
 
-This add-on consumes no Lyrion-plugin preference directly. In artifact mode, a
-trusted host passes a prepared artifact in an SPI v2 `prepare` descriptor with
-its expected SHA-256; the provider verifies the hash before decoding it. In
-direct mode, the trusted host passes non-secret connection limits and supplies
-the API key through the child process environment only.
+Artist and recording MBIDs identify source relationships; they are not interchangeable with host track or candidate IDs. ListenBrainz lookups and candidate matching require the relevant artist or recording MBIDs; the direct ListenBrainz path does not fall back to matching names. Missing MBIDs leave the affected channel without evidence, but do not prevent the host from using Bliss or other guidance. Existing artist graph edges are directional: a reverse relationship is not assumed unless observed separately.
 
-During artifact-mode `prepare`, the add-on reads the artifact once and builds
-an index of `source entity -> local candidate ID -> channel -> strongest
-support`. During direct-mode `prepare`, it resolves the requested anchor
-relations from the SQLite graph or bounded HTTP requests and builds the same
-in-memory shape. Newly fetched results are persisted asynchronously after the
-guidance response. If local-only artist membership is unavailable during a
-library scan, artist observations are queued for a later provider-triggered
-drain; queued data counts towards the retained-data limit. Track similarities
-remain in the separate track cache, not the SQLite artist graph. It also
-uses the supplied local anchors to build `track anchor ID -> Last.fm artist
-source ID(s)`: it joins an anchor's artist MBID to an artist edge's MBID first,
-then uses a normalized artist-name fallback only when no MBID relation exists.
-The result is frozen for that provider session and reported as
-`track_artist_mappings` in prepared diagnostics.
+## Configuration and retrieval
 
-For each `score` request the add-on expands all applicable local context track
-IDs into those prepared artist source IDs. This includes global
-`context_track_ids` and both `left_anchor_id` and `right_anchor_id` for an edge;
-raw track IDs remain present so recording-level evidence still works. It then
-evaluates only the requested candidate batch and emits positive signals for the
-independently weighted `lastfm_track` and `lastfm_artist` channels. Within one
-channel it retains the strongest relation after combining raw Last.fm score (or
-rank) with identity confidence. Unresolved entities, unavailable endpoint
-evidence, and candidates without support emit no signal; they remain neutral.
+Use `acquisition_mode: "listenbrainz"` for the ListenBrainz path. Trusted options include `store_path`, an optional recording cache path (`legacy_cache_path`), retrieval policy, artist-storage scope and limit, refresh targets, storage budget, request deadline and maximum concurrency. The SPI manifest and `version --json` expose the supported channels and policies; consult the [SPI contract](https://github.com/chrober/bliss-playlist-guidance-spi) for request and response shapes.
 
-## Track, artist, and Last.fm identities
+- `online_with_cache` uses cached data and revalidates stale data online.
+- `offline_preferred` can fall back to stale artist data when online retrieval fails; it may still contact the service for missing or stale data.
+- `offline_only` is a native retrieval option, not necessarily exposed by a host's user interface.
+- `artist_result_limit` bounds the number of eligible artist edges retained per source. Zero means no application-imposed limit; the chosen ListenBrainz algorithm can itself return a bounded result set.
+- `storage_scope` selects all returned artists or only artists in the local library. A retained-data budget and refresh targets also apply.
 
-The four relevant identities are intentionally different:
+Online failures and missing evidence may yield partial or neutral guidance rather than a new candidate or an override of host constraints. Exact integration and fallback behavior must still be verified for each host workflow.
 
-| Identity | Example shape | Owner and purpose |
-| --- | --- | --- |
-| Host route track ID | `lms-track-123` | The optimizer's score context and Better Call Bliss source/history anchors. |
-| Last.fm artist source ID | `artist:normalized-artist-name` | The resolved `artist.getSimilar` evidence edge. It is not sent back as a route track ID. |
-| MusicBrainz artist ID | `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` | Stable cross-source join key carried in the anchor and resolved artifact whenever available. |
-| Local candidate ID | `bliss-row-456` | A frozen, eligible local Bliss/LMS candidate. This is the only ID the provider may return in a signal. |
+## Offline artist graph and maintenance
 
-In other words, an artist relation follows the chain `lms-track-123 -> anchor
-artist MBID -> artist:... -> bliss-row-456`. Recording similarity can use the
-host track ID directly where the artifact has that relationship. This prevents a
-Last.fm artist source ID from being mistaken for either a route member or a
-local candidate.
+The SQLite graph stores artist identities, directed relationships, freshness information and library membership. Recording results use a separate short-lived JSON cache; they are not persisted in the artist graph. Storage accounting and physical SQLite file size are different measures.
 
-The optimizer owns channel weights and applies these advisory signals only after
-Bliss has admitted candidates acoustically and all hard constraints have passed.
-
-`lastfm_track` declares support for the host's `bounded_influence` policy.
-`lastfm_artist` declares both `bounded_influence` and `target_share` support.
-Those declarations do not alter the raw observations emitted by this provider:
-the host chooses and applies the policy after it receives the same normalized
-track or artist support. In particular, the provider never calculates a target
-share multiplier or ranks candidates itself.
-
-Direct mode accepts only trusted launch configuration: `acquisition_mode`,
-provider-owned store and legacy-migration paths, retrieval policy, persistence
-scope, result limit, deadline, bounded request concurrency, and (where a test
-or trusted host needs it) the Last.fm endpoint. Its API key is read solely from
-`BLISS_GUIDANCE_LASTFM_API_KEY`; it is never included in options, requests,
-artifacts, SQLite rows, diagnostics, or errors. Misses and eligible
-revalidations are fetched by a
-bounded worker pool (at most `max_concurrent_requests`), and transient `429`,
-`5xx`, and transport failures receive two short deadline-bounded retries.
-Successful empty relations are cached like any other result. When requests
-remain unavailable, `prepare` succeeds in a redacted `degraded` state with
-neutral guidance for those sources, so the host can continue with Bliss-only
-selection.
-
-## Offline artist graph maintenance
-
-The Lyrion provider can launch the API-key-only maintenance interface with a
-trusted request file:
+The Lyrion plugin can invoke maintenance with a trusted request file:
 
 ```text
-bliss-guidance-lastfm graph status  --request request.json
-bliss-guidance-lastfm graph sync    --request request.json
-bliss-guidance-lastfm graph compact --request request.json
-bliss-guidance-lastfm graph delete  --request request.json
+bliss-guidance-listenbrainz graph status  --request request.json
+bliss-guidance-listenbrainz graph sync    --request request.json
+bliss-guidance-listenbrainz graph compact --request request.json
+bliss-guidance-listenbrainz graph delete  --request request.json
 ```
 
-`sync` consumes a frozen `lastfm-library-artist-roots-v1` snapshot containing
-Lyrion contributor IDs, names, and available Artist MBIDs. It skips sufficient
-fresh observations, limits network traffic to one worker and at most one call
-per second, persists each complete response, and emits
-`lastfm_graph_progress_v1` JSONL. Cancellation, rate limiting, and the configured
-retained-Last.fm-data budget leave already committed roots resumable. The budget
-defaults to 100 decimal MB. Last.fm's [API terms](https://www.last.fm/api/tos)
-require prior written consent to exceed its 100 MB reasonable-usage cap.
-Optional positive `artist_refresh_days` and `empty_artist_refresh_days` set
-refresh targets relative to the last validation for both graph sync and direct
-guidance. When omitted, Last.fm freshness headers or the 30/7-day fallbacks are
-used. Revalidation uses available validators; this does not schedule updates.
-The current implementation does not interpret every HTTP caching directive.
-The budget counts a deterministic canonical representation of stored Last.fm
-result identities, ranks, scores, and HTTP validators; it does not count
-SQLite pages, indexes, WAL, SHM, or Lyrion-owned identities. Physical SQLite
-storage is reported separately. `compact` uses an optional current library
-snapshot to repair unambiguous encoding errors and remove unreferenced artists,
-then trims artist edges to the current result limit and optional local-library
-scope before checkpointing SQLite. Repaired observations are revalidated on a
-later request; ambiguous matches remain untouched. `delete` requires explicit
-confirmation. The retained-data budget includes track-result value bytes, not
-JSON field names, punctuation, cache keys or timestamps. Expired track entries
-are removed under lock on cache access and when graph status checks usage. An
-unreadable or unrecognized cache is preserved and reported as an accounting error.
-Separate concurrent writers can race between the SQLite and JSON checks.
+`sync` reads a library-artist snapshot, queries eligible roots, persists complete observations and reports progress. It respects configured refresh, scope and storage limits; successful results remain available if a run is interrupted. `compact` can reconcile current library membership, trim stored edges and compact the graph. `delete` requires confirmation in the request. The Lyrion plugin owns the settings and user-facing progress controls.
 
-The maintenance and graph paths are unreachable in artifact/LastMix mode.
-That mode neither opens nor reports the SQLite graph.
-
-The SQLite store is deliberately artist-only: it persists artist identities,
-`artist.getSimilar` observations, directed artist edges, freshness data, and
-local library membership. Job-time `track.getSimilar` results may still use the
-separate short-lived JSON cache, but track identities, queries, and edges are
-never written to SQLite. Schema-v1 databases are migrated by removing their
-former track tables. Local/internal fields do not consume the retained Last.fm
-data budget.
-
-The native `offline_only` retrieval policy is available for controlled testing.
-The Lyrion provider does not expose it as a supported user option while the
-applicable Last.fm terms remain unresolved; its public choices are online
-read-through and offline-preferred fallback.
-
-SPI v2 prepare input:
-
-```json
-{
-  "artifacts": [{
-    "kind": "resolved-lastfm-evidence-v1",
-    "path": "/path/to/semantic-evidence.json",
-    "sha256": "..."
-  }],
-  "resources": []
-}
-```
-
-`version --json` exposes declared host-policy support: `lastfm_track` supports
-bounded influence, while `lastfm_artist` supports bounded influence and target
-share. A host can use this metadata to avoid offering an unsupported choice.
-
-The addon communicates through versioned JSONL on stdin/stdout. It contributes
-bounded guidance only; Bliss acoustic quality and all hard route constraints
-remain optimizer responsibilities.
+**Compatibility detail:** Some inherited internal wire identifiers still contain `lastfm`, including the root-snapshot kind `lastfm-library-artist-roots-v1` and progress event version `lastfm_graph_progress_v1`. These are current implementation identifiers, not requests to Last.fm. Other legacy artifact and `direct` code paths remain in the binary; they are not the supported ListenBrainz integration and should not be assumed to provide equivalent ListenBrainz behavior.
 
 ## Diagnostics
 
-The host can request `warning`, `info`, or `debug` diagnostics through the
-trusted `diagnostic_level` prepare option. The provider emits bounded
-`guidance_log_event_v1` objects inside prepare and score diagnostics:
+The trusted `diagnostic_level` option selects warning, info or debug events. Structured diagnostics can include lookup/cache outcomes, safe request details, result counts and scoring coverage; the host or Lyrion provider decides how to render them. The ListenBrainz request diagnostics describe the actual endpoint and algorithm rather than implying an unrelated Last.fm request limit.
 
-- warnings for tolerated Last.fm lookup failures;
-- information events for lookup requests, cache hits or fresh result counts,
-  and the preparation summary; and
-- debug events containing sanitized request/result structures and scoring
-  coverage.
+## Build and inspect
 
-The native process never writes human log text to stderr or stdout. The owning
-Lyrion provider validates and renders these events in its own log category.
-API keys and signatures are excluded or redacted before an event is emitted.
+```text
+cargo test --locked --all-features
+cargo build --locked --release
+bliss-guidance-listenbrainz version --json
+```
 
-## Source snapshots
+With no command-line arguments the executable speaks the versioned JSONL SPI over standard input and output. See the [SPI repository](https://github.com/chrober/bliss-playlist-guidance-spi) for the protocol; the Lyrion plugin supplies its own trusted runtime configuration.
 
-The release workflow builds a source snapshot from its exact Git commit and
-vendors the locked Cargo dependencies. After unpacking, run
-`cargo build --locked --offline` from `source/` with the required Rust and platform build
-tools installed. `SOURCE_MANIFEST.json` lists dependency metadata and available
-notice files; it is not a legal review. Existing releases may predate this step.
-The release also includes a checksummed ZIP of collected dependency license and notice material.
+The release workflow also builds a source snapshot from the exact Git commit and vendors locked Cargo dependencies. From an extracted snapshot, `cargo build --locked --offline` can be run in `source/` with the required toolchain and platform build tools. `SOURCE_MANIFEST.json` and the separate third-party notice archive record dependency material; they are not a legal review.
+
+## License and credits
+
+This project is licensed under [GPL-3.0-only](LICENSE). It uses the [ListenBrainz](https://listenbrainz.org/) service and MusicBrainz identifiers. The implementation is derived from the Last.fm guidance provider; some compatibility names are retained as noted above.

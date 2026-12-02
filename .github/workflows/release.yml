@@ -1,4 +1,4 @@
-name: Build ListenBrainz guidance provider (work in progress)
+name: Build ListenBrainz guidance provider
 
 on:
   workflow_dispatch:
@@ -154,9 +154,12 @@ jobs:
           if [ -z "$version" ]; then
             if [[ "$GITHUB_REF" == refs/tags/* ]]; then version="${GITHUB_REF_NAME#v}"; else version="$(python -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"])')"; fi
           fi
+          version="${version#v}"
+          package_version="$(python -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"])')"
           test -n "$version"
-          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version#v}" >> "$GITHUB_OUTPUT"
+          test "$version" = "$package_version" || { echo "Release version $version does not match Cargo.toml version $package_version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           pattern: bliss-guidance-listenbrainz-*
@@ -170,7 +173,7 @@ jobs:
           PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
           set -euo pipefail
-          printf '# bliss-guidance-listenbrainz %s\n\nNative Last.fm guidance-provider binaries for compatible Bliss guidance hosts.\n\nBuilt from commit %s after fmt, clippy, and test gates.\n' "$VERSION" "$GITHUB_SHA" > release-notes.md
+          printf '# bliss-guidance-listenbrainz %s\n\nNative ListenBrainz guidance-provider binaries for compatible Bliss guidance hosts.\n\nBuilt from commit %s after fmt, clippy, and test gates.\n' "$VERSION" "$GITHUB_SHA" > release-notes.md
           printf '\n[Source archive](https://github.com/%s/releases/download/%s/bliss-guidance-listenbrainz-source.tar.gz) (see `SOURCE_ARCHIVE_README.txt` inside) · [Third-party licenses](https://github.com/%s/releases/download/%s/bliss-guidance-listenbrainz-third-party-licenses.zip). SHA-256 files are available with the assets.\n' "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> release-notes.md
           prerelease_flag=()
           if [ "$PRERELEASE" = true ]; then prerelease_flag=(--prerelease); fi

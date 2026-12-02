@@ -3,7 +3,7 @@ name = "bliss-guidance-listenbrainz"
 version = "0.2.7"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "Last.fm guidance addon for Bliss playlist optimization"
+description = "ListenBrainz similarity guidance provider for Bliss hosts"
 repository = "https://github.com/chrober/bliss-guidance-listenbrainz"
 publish = false
 
