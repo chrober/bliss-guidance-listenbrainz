@@ -4,8 +4,8 @@ use bliss_guidance_listenbrainz::direct;
 use bliss_playlist_guidance_spi::policy::HostPolicyKind;
 use bliss_playlist_guidance_spi::{
     encode, ArtifactDescriptor, Candidate, Capability, ChannelDescriptor, Diagnostics,
-    GuidanceRequest, GuidanceResponse, GuidanceScope, GuidanceSignal, Manifest, PROTOCOL_NAME,
-    SPI_VERSION,
+    GuidanceRequest, GuidanceResponse, GuidanceScope, GuidanceSignal, Manifest, V3GuidanceRequest,
+    PROTOCOL_NAME, SPI_VERSION, V3_SPI_VERSION,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -20,7 +20,7 @@ const PROGRAM: &str = env!("CARGO_PKG_NAME");
 fn version_metadata_json() -> String {
     let graph_schema = bliss_guidance_listenbrainz::store::SCHEMA_VERSION;
     format!(
-        "{{\"schema_version\":1,\"program\":\"{PROGRAM}\",\"version\":\"{PROVIDER_VERSION}\",\"provider_id\":\"{PROVIDER_ID}\",\"spi_version\":{SPI_VERSION},\"acquisition_modes\":[\"artifact\",\"direct\",\"listenbrainz\"],\"offline_graph_schema_version\":{graph_schema},\"artist_refresh_targets\":true,\"artist_graph_cleanup\":true,\"graph_commands\":[\"status\",\"sync\",\"compact\",\"delete\"],\"channel_policies\":{{\"listenbrainz_track\":[\"bounded_influence\"],\"listenbrainz_artist\":[\"bounded_influence\",\"target_share\"]}}}}"
+        "{{\"schema_version\":1,\"program\":\"{PROGRAM}\",\"version\":\"{PROVIDER_VERSION}\",\"provider_id\":\"{PROVIDER_ID}\",\"spi_version\":{V3_SPI_VERSION},\"acquisition_modes\":[\"artifact\",\"direct\",\"listenbrainz\"],\"offline_graph_schema_version\":{graph_schema},\"artist_refresh_targets\":true,\"artist_graph_cleanup\":true,\"graph_commands\":[\"status\",\"sync\",\"compact\",\"delete\"],\"channel_policies\":{{\"listenbrainz_track\":[\"bounded_influence\"],\"listenbrainz_artist\":[\"bounded_influence\",\"target_share\"]}}}}"
     )
 }
 
@@ -212,8 +212,8 @@ impl Provider {
                 // Better Call Bliss serializes Last.fm track observations as
                 // recording entities, matching the shared semantic-evidence
                 // vocabulary. Retain `track` for older valid artifacts.
-                "recording" | "track" => "lastfm_track",
-                "artist" => "lastfm_artist",
+                "recording" | "track" => "listenbrainz_track",
+                "artist" => "listenbrainz_artist",
                 _ => continue,
             };
             let Some(candidate_id) = edge.resolved_candidate_id else {
@@ -404,7 +404,7 @@ impl Provider {
                         scope: context.scope.clone(),
                         score: score.clamp(0.0, 1.0),
                         confidence: confidence.clamp(0.0, 1.0),
-                        rationale: Some(format!("Last.fm similar {kind}")),
+                        rationale: Some(format!("ListenBrainz similar {kind}")),
                         observed_at,
                         observation: None,
                     }
@@ -624,7 +624,7 @@ fn normalize_artist_name(name: &str) -> String {
 
 fn handle(provider: &mut Provider, request: GuidanceRequest) -> GuidanceResponse {
     match request {
-        GuidanceRequest::Describe { spi_version } => {
+        GuidanceRequest::Describe { spi_version, .. } => {
             if spi_version != SPI_VERSION {
                 return GuidanceResponse::Error {
                     provider_id: Some(PROVIDER_ID.to_owned()),
@@ -708,6 +708,184 @@ fn handle(provider: &mut Provider, request: GuidanceRequest) -> GuidanceResponse
     }
 }
 
+fn manifest_v3() -> serde_json::Value {
+    let mut manifest = serde_json::to_value(Provider::manifest()).expect("manifest serializes");
+    manifest["type"] = serde_json::json!("manifest");
+    manifest["spi_version"] = serde_json::json!(V3_SPI_VERSION);
+    manifest["protocol"] = serde_json::json!(bliss_playlist_guidance_spi::V3_PROTOCOL_NAME);
+    manifest
+}
+
+#[derive(Default)]
+struct V3Session {
+    provider: Provider,
+    describe: Option<V3GuidanceRequest>,
+    prepare: Option<V3GuidanceRequest>,
+}
+
+fn v3_error(code: &str, message: impl Into<String>) -> serde_json::Value {
+    serde_json::json!({"type":"error", "provider_id":PROVIDER_ID, "code":code,
+        "message":message.into(), "retryable":false})
+}
+
+fn handle_v3(session: &mut V3Session, request: V3GuidanceRequest) -> serde_json::Value {
+    match &request {
+        V3GuidanceRequest::Describe { .. } if session.describe.is_none() => {
+            session.describe = Some(request);
+            manifest_v3()
+        }
+        V3GuidanceRequest::Prepare {
+            options,
+            artifacts,
+            resources,
+            anchors,
+            selected_channels,
+            ..
+        } if session.describe.is_some() && session.prepare.is_none() => {
+            let manifest = match bliss_playlist_guidance_spi::decode_v3_manifest(
+                &manifest_v3().to_string(),
+                PROVIDER_ID,
+            ) {
+                Ok(manifest) => manifest,
+                Err(error) => return v3_error("INVALID_MANIFEST", error.to_string()),
+            };
+            let mut active = BTreeSet::new();
+            for scope in [GuidanceScope::Global, GuidanceScope::Edge] {
+                let report = match bliss_playlist_guidance_spi::negotiate_v3_report(
+                    PROVIDER_ID,
+                    session.describe.as_ref().unwrap(),
+                    &manifest,
+                    &request,
+                    scope,
+                ) {
+                    Ok(report) => report,
+                    Err(error) => return v3_error("NEGOTIATION_FAILED", error),
+                };
+                for (channel, diagnostic) in report.channels {
+                    if diagnostic.status
+                        == bliss_playlist_guidance_spi::negotiation::ChannelStatus::Active
+                    {
+                        active.insert(channel);
+                    }
+                }
+            }
+            if selected_channels
+                .iter()
+                .any(|entry| !active.contains(&entry.channel))
+            {
+                return v3_error(
+                    "UNSUPPORTED_CHANNEL",
+                    "one or more selected channels are not supported",
+                );
+            }
+            if resources.iter().any(|resource| {
+                !matches!(
+                    resource.consistency,
+                    bliss_playlist_guidance_spi::V3ResourceConsistency::Live
+                )
+            }) {
+                return v3_error(
+                    "UNSUPPORTED_RESOURCE_CONSISTENCY",
+                    "resource snapshot and generation guards are not implemented",
+                );
+            }
+            let legacy_resources = resources
+                .iter()
+                .map(|resource| bliss_playlist_guidance_spi::ResourceDescriptor {
+                    kind: resource.kind.clone(),
+                    path: resource.path.clone(),
+                    access: resource.access.clone(),
+                })
+                .collect();
+            let legacy_anchors = anchors
+                .iter()
+                .map(|anchor| bliss_playlist_guidance_spi::Anchor {
+                    anchor_id: anchor.anchor_id.clone(),
+                    track: anchor.track.candidate.clone(),
+                })
+                .collect();
+            let legacy = GuidanceRequest::Prepare {
+                spi_version: SPI_VERSION,
+                job_id: "v3-session".into(),
+                options: options.clone(),
+                artifacts: artifacts.clone(),
+                resources: legacy_resources,
+                anchors: legacy_anchors,
+            };
+            let response = handle(&mut session.provider, legacy);
+            if matches!(response, GuidanceResponse::Prepared { .. }) {
+                session.prepare = Some(request);
+            }
+            serde_json::to_value(response).unwrap()
+        }
+        V3GuidanceRequest::Score {
+            request_id,
+            context,
+            candidates,
+            ..
+        } if session.prepare.is_some() => {
+            let prepare = session.prepare.as_ref().unwrap();
+            if let Err(message) =
+                bliss_playlist_guidance_spi::validate_v3_score_context(prepare, &request)
+            {
+                return v3_error("INVALID_CONTEXT", message);
+            }
+            let V3GuidanceRequest::Prepare {
+                selected_channels, ..
+            } = prepare
+            else {
+                unreachable!()
+            };
+            let manifest = match bliss_playlist_guidance_spi::decode_v3_manifest(
+                &manifest_v3().to_string(),
+                PROVIDER_ID,
+            ) {
+                Ok(manifest) => manifest,
+                Err(error) => return v3_error("INVALID_MANIFEST", error.to_string()),
+            };
+            let report = match bliss_playlist_guidance_spi::negotiate_v3_report(
+                PROVIDER_ID,
+                session.describe.as_ref().unwrap(),
+                &manifest,
+                prepare,
+                context.scope.clone(),
+            ) {
+                Ok(report) => report,
+                Err(error) => return v3_error("NEGOTIATION_FAILED", error),
+            };
+            let active: BTreeSet<_> = selected_channels
+                .iter()
+                .filter(|entry| {
+                    report
+                        .channels
+                        .get(&entry.channel)
+                        .is_some_and(|diagnostic| {
+                            diagnostic.status
+                                == bliss_playlist_guidance_spi::negotiation::ChannelStatus::Active
+                        })
+                })
+                .map(|entry| entry.channel.as_str())
+                .collect();
+            let candidates: Vec<_> = candidates
+                .iter()
+                .map(|candidate| candidate.candidate.clone())
+                .collect();
+            let mut response = session.provider.score(request_id, context, &candidates);
+            if let GuidanceResponse::Scores { signals, .. } = &mut response {
+                signals.retain(|signal| active.contains(signal.channel.as_str()));
+            }
+            serde_json::to_value(response).unwrap()
+        }
+        V3GuidanceRequest::Close { .. } if session.describe.is_some() => {
+            serde_json::to_value(GuidanceResponse::Closed {
+                provider_id: PROVIDER_ID.to_owned(),
+            })
+            .unwrap()
+        }
+        _ => v3_error("INVALID_PHASE", "request is out of sequence"),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -786,6 +964,7 @@ fn main() {
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     let mut provider = Provider::default();
+    let mut v3_session = V3Session::default();
     for line in stdin.lock().lines() {
         let line = match line {
             Ok(line) if !line.trim().is_empty() => line,
@@ -795,14 +974,26 @@ fn main() {
                 break;
             }
         };
-        let response = match bliss_playlist_guidance_spi::decode_request(&line) {
-            Ok(request) => handle(&mut provider, request),
-            Err(error) => GuidanceResponse::Error {
-                provider_id: Some(PROVIDER_ID.to_owned()),
-                code: "INVALID_REQUEST".to_owned(),
-                message: error.to_string(),
-                retryable: false,
-            },
+        let is_v3 = serde_json::from_str::<serde_json::Value>(&line)
+            .ok()
+            .and_then(|value| value.get("spi_version").and_then(serde_json::Value::as_u64))
+            == Some(u64::from(V3_SPI_VERSION));
+        let response = if is_v3 {
+            match bliss_playlist_guidance_spi::decode_v3_request(&line) {
+                Ok(request) => handle_v3(&mut v3_session, request),
+                Err(error) => v3_error("INVALID_REQUEST", error.to_string()),
+            }
+        } else {
+            serde_json::to_value(match bliss_playlist_guidance_spi::decode_request(&line) {
+                Ok(request) => handle(&mut provider, request),
+                Err(error) => GuidanceResponse::Error {
+                    provider_id: Some(PROVIDER_ID.to_owned()),
+                    code: "INVALID_REQUEST".to_owned(),
+                    message: error.to_string(),
+                    retryable: false,
+                },
+            })
+            .unwrap()
         };
         if writeln!(stdout, "{}", encode(&response).unwrap()).is_err() {
             break;
@@ -810,14 +1001,19 @@ fn main() {
         if stdout.flush().is_err() {
             break;
         }
-        if let Some(pending) = provider.pending_persistence.take() {
+        let pending = if is_v3 {
+            v3_session.provider.pending_persistence.take()
+        } else {
+            provider.pending_persistence.take()
+        };
+        if let Some(pending) = pending {
             if let Err(error) = spawn_background_persistence(&pending) {
                 if let Some(path) = pending["options"]["store_path"].as_str() {
                     let _ = report_persistence_error(path, &error);
                 }
             }
         }
-        if matches!(response, GuidanceResponse::Closed { .. }) {
+        if response["type"] == "closed" {
             break;
         }
     }
@@ -912,7 +1108,7 @@ mod tests {
         let metadata = version_metadata_json();
         assert!(metadata.contains("\"program\":\"bliss-guidance-listenbrainz\""));
         assert!(metadata.contains("\"provider_id\":\"listenbrainz-guidance\""));
-        assert!(metadata.contains("\"spi_version\":"));
+        assert!(metadata.contains("\"spi_version\":3"));
         assert!(
             metadata.contains("\"acquisition_modes\":[\"artifact\",\"direct\",\"listenbrainz\"]")
         );
@@ -1148,7 +1344,7 @@ mod tests {
         };
         assert_eq!(signals.len(), 1);
         assert_eq!(signals[0].candidate_id, "bliss-row-7");
-        assert_eq!(signals[0].channel, "lastfm_track");
+        assert_eq!(signals[0].channel, "listenbrainz_track");
         let _ = fs::remove_file(path);
     }
 
@@ -1194,7 +1390,7 @@ mod tests {
             panic!("expected scores response");
         };
         assert_eq!(signals.len(), 1);
-        assert_eq!(signals[0].channel, "lastfm_artist");
+        assert_eq!(signals[0].channel, "listenbrainz_artist");
         assert_eq!(signals[0].scope, GuidanceScope::Global);
         let _ = fs::remove_file(path);
     }
@@ -1263,7 +1459,7 @@ mod tests {
             panic!("expected scores response");
         };
         assert_eq!(signals.len(), 1);
-        assert_eq!(signals[0].channel, "lastfm_artist");
+        assert_eq!(signals[0].channel, "listenbrainz_artist");
         assert_eq!(signals[0].candidate_id, "bliss-row-51431");
         let _ = fs::remove_file(path);
     }
@@ -1326,7 +1522,7 @@ mod tests {
             panic!("expected scores response");
         };
         assert_eq!(signals.len(), 1);
-        assert_eq!(signals[0].channel, "lastfm_artist");
+        assert_eq!(signals[0].channel, "listenbrainz_artist");
         let _ = fs::remove_file(path);
     }
 
@@ -1396,8 +1592,8 @@ mod tests {
             panic!("expected scores response");
         };
         assert_eq!(signals.len(), 2);
-        assert_eq!(signals[0].channel, "lastfm_artist");
-        assert_eq!(signals[1].channel, "lastfm_track");
+        assert_eq!(signals[0].channel, "listenbrainz_artist");
+        assert_eq!(signals[1].channel, "listenbrainz_track");
         let _ = fs::remove_file(path);
     }
 

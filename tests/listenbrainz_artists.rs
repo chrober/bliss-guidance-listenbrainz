@@ -105,6 +105,7 @@ fn protocol_prepares_listenbrainz_without_artifacts_or_api_key() {
         loop {
             match server.accept() {
                 Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
                     let mut request = [0; 4096];
                     let _ = stream.read(&mut request).unwrap();
                     let body =
