@@ -60,6 +60,10 @@ fn jsonl_v3_artifact_session_scores_a_host_admitted_track() {
     assert_eq!(scores["signals"].as_array().unwrap().len(), 1);
     assert_eq!(scores["signals"][0]["candidate_id"], "candidate");
     assert_eq!(scores["signals"][0]["channel"], "listenbrainz_track");
+    assert_eq!(
+        scores["signals"][0]["explanations"][0]["message_key"],
+        "listenbrainz.similar_track"
+    );
     let closed = exchange(serde_json::json!({"type":"close","spi_version":3}));
     assert_eq!(closed["type"], "closed");
     drop(input);
@@ -123,6 +127,10 @@ fn jsonl_v3_queries_listenbrainz_and_scores_artist_evidence() {
     assert_eq!(
         scores["signals"][0]["channel"], "listenbrainz_artist",
         "{scores}"
+    );
+    assert_eq!(
+        scores["signals"][0]["explanations"][0]["message_key"],
+        "listenbrainz.similar_artist"
     );
     assert_eq!(
         exchange(serde_json::json!({"type":"close","spi_version":3}))["type"],

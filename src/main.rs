@@ -874,7 +874,19 @@ fn handle_v3(session: &mut V3Session, request: V3GuidanceRequest) -> serde_json:
             if let GuidanceResponse::Scores { signals, .. } = &mut response {
                 signals.retain(|signal| active.contains(signal.channel.as_str()));
             }
-            serde_json::to_value(response).unwrap()
+            let mut value = serde_json::to_value(response).unwrap();
+            if let Some(signals) = value.get_mut("signals").and_then(|v| v.as_array_mut()) {
+                for signal in signals {
+                    let key = match signal.get("channel").and_then(|v| v.as_str()) {
+                        Some("listenbrainz_artist") => "listenbrainz.similar_artist",
+                        Some("listenbrainz_track") => "listenbrainz.similar_track",
+                        _ => continue,
+                    };
+                    signal["explanations"] =
+                        serde_json::json!([{"message_key": key, "parameters": {}}]);
+                }
+            }
+            value
         }
         V3GuidanceRequest::Close { .. } if session.describe.is_some() => {
             serde_json::to_value(GuidanceResponse::Closed {
